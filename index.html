@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>跳转中…</title>
+<style>body{font:15px/1.6 -apple-system,system-ui,"Microsoft YaHei";background:#0b0f14;color:#e8eef7;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}div{text-align:center;padding:0 24px}</style>
+</head><body><div id="s">正在连接板子…</div>
+<script>
+const T = "/a/";
+(async () => {
+  const s = document.getElementById("s");
+  try {
+    const root = new URL("../", location.href).href;
+    const r = await fetch(root + "tunnel.txt?t=" + Date.now(), { cache: "no-store" });
+    const h = (await r.text()).trim().replace(/^https?:\/\//, "");
+    if (!h) throw new Error("隧道地址为空");
+    location.replace("https://" + h + T + location.search + location.hash);
+  } catch (e) { s.textContent = "取不到隧道地址：" + e.message; }
+})();
+</script></body></html>
