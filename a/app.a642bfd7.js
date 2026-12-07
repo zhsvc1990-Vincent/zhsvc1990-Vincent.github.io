@@ -409,7 +409,7 @@ function renderDouyin(data, tradeDate) {
       const body = list.length
         ? list.map(cardOf).join("")
         : stale
-          ? `<div class="dy-stale">${esc(tradeDate)} 该博主当日无新稿 · 以下是更早一期 ${esc(stale.screen_date || stale.trade_date)}</div>` + cardOf(stale)
+          ? `<div class="dy-stale">${esc(tradeDate)} ${all.some((v) => v.trade_date === tradeDate && String(v.kind || "").includes("周末")) ? "周末汇总 · 该博主本期未发" : "该博主当日无新稿"} · 以下是更早一期 ${esc(stale.screen_date || stale.trade_date)}</div>` + cardOf(stale)
           : `<div class="empty">${esc(tradeDate)} 该博主当日无新稿。${later ? "（下一期 " + esc(later.screen_date || later.trade_date) + " 属于后一交易日，不串到当天）" : ""}</div>`;
       return `<div class="card">
         <h3>消息面 · ${esc(b.name)} <span class="hint">${esc(hint)}</span></h3>
