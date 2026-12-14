@@ -1,18 +1,43 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>跳转中…</title>
-<style>body{font:15px/1.6 -apple-system,system-ui,"Microsoft YaHei";background:#0b0f14;color:#e8eef7;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}div{text-align:center;padding:0 24px}</style>
-</head><body><div id="s">正在连接板子…</div>
+<title>连接板子…</title>
+<style>
+body{font:15px/1.7 -apple-system,system-ui,"Microsoft YaHei";background:#0b0f14;color:#e8eef7;margin:0;
+display:flex;align-items:center;justify-content:center;min-height:100vh}
+div{text-align:center;padding:0 24px;max-width:420px}
+.t{font-size:17px;font-weight:600;margin:0 0 6px}
+.n{color:#8b949e;font-size:13px;margin:0 0 16px;line-height:1.65}
+a.b{display:inline-block;margin:4px 6px 0;padding:11px 18px;border-radius:10px;text-decoration:none;
+font-size:14.5px;background:#1f6feb;color:#fff}
+a.b.alt{background:#21262d;color:#c9d1d9}
+#box{margin-top:14px;display:none}
+</style></head><body><div>
+<p class="t" id="s">正在连接板子…</p>
+<div id="box">
+<p class="n" id="r">板子隧道暂时取不到地址。</p>
+<p class="n">页面每 15 秒自动重试；板子隧道重建通常 1 分钟内好。</p>
+<a class="b" id="la" href="#">先看复盘页</a><a class="b alt" href="javascript:location.reload()">立即重试</a>
+</div>
 <script>
 const T = "/a/";
-(async () => {
-  const s = document.getElementById("s");
+const root = new URL("../", location.href).href;
+document.getElementById("la").href = root + "a/";
+let tries = 0;
+async function go() {
+  const s = document.getElementById("s"), box = document.getElementById("box"), r = document.getElementById("r");
   try {
-    const root = new URL("../", location.href).href;
-    const r = await fetch(root + "tunnel.txt?t=" + Date.now(), { cache: "no-store" });
-    const h = (await r.text()).trim().replace(/^https?:\/\//, "");
-    if (!h) throw new Error("隧道地址为空");
+    const resp = await fetch(root + "tunnel.txt?t=" + Date.now(), { cache: "no-store" });
+    const h = (await resp.text()).trim().replace(/^https?:\/\//, "");
+    if (!h) throw new Error("隧道地址为空（板子正在重建隧道）");
+    s.textContent = "正在打开板子…";
     location.replace("https://" + h + T + location.search + location.hash);
-  } catch (e) { s.textContent = "取不到隧道地址：" + e.message; }
-})();
-</script></body></html>
+  } catch (e) {
+    tries++;
+    s.textContent = "板子暂时连不上";
+    box.style.display = "block";
+    r.textContent = "原因：" + e.message + "。";
+    if (tries < 40) setTimeout(go, 15000);
+  }
+}
+go();
+</script></div></body></html>
