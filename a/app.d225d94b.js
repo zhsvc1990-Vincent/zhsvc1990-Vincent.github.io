@@ -664,7 +664,7 @@ function tgDetailHTML(cat) {
     const ftCls = ft === "一字" ? " yz" : ft === "T字" ? " tz" : ft === "换手" ? " hs" : "";
     const win = (winners.get(x.name) || []).map((w) => `<span class="ft big ${w.cls}" title="该板块${esc(w.tip)}：${esc(fmtMoney(w.v))}">${w.label} ${fmtMoney(w.v)}</span>`).join("");
     return `<div class="tg-d-r" data-code="${esc(q.code || "")}">
-        <b>${esc(x.name)}</b><em class="cd">${esc(q.code || "")}</em>
+        <b class="stk-link" data-code="${esc(q.code || "")}" data-name="${esc(x.name)}" title="看连板履历 · 板块地位 · 带动性">${esc(x.name)}</b><em class="cd">${esc(q.code || "")}</em>
         <span class="bd${x.boards >= 2 ? " hi" : ""}">${x.boards}板</span>
         ${x.carry ? `<span class="ft carry" title="昨日该题材的票，今天仍涨停，但盘中按另一条涨停原因归入其他题材">承接</span>` : ""}
         ${isNewFirst(x) ? `<span class="ft nf" title="昨日该板块没有，今天是新冒出的首板">新首板</span>` : ""}
@@ -1165,13 +1165,209 @@ function renderPool(s) {
           const t = x.ths_time || x.first_time || "";
           const tShort = String(t).slice(0, 5);
           return `<tr><td class="mono" style="color:#6d7a91">${x.code}</td>
-            <td><b>${esc(x.name)}</b></td>
+            <td><b class="stk-link" data-code="${esc(x.code)}" data-name="${esc(x.name)}" title="看连板履历 · 板块地位 · 带动性">${esc(x.name)}</b></td>
             <td class="board-pill num">${x.boards}</td>
             <td class="mono" style="color:#8794ab" title="${esc(t)}">${esc(tShort)}</td>
             <td class="reason-cell">${cell}</td></tr>`;
         })
         .join("")
     : `<tr><td colspan="7" class="empty">无</td></tr>`;
+}
+
+/* ================= 个股连板履历 · 板块地位 · 带动性 =================
+   数据：data/zt_ledger.json（tools/build_zt_ledger.py 从全部快照逐日重算）
+   入口：涨停池明细 / 题材明细里的股票名（.stk-link）、涨停池上方搜索框 */
+let LEDGER = null, LEDGER_P = null, LD_FILLED = false, LD_OPEN_SEQ = 0;
+async function loadLedger() {
+  if (LEDGER) return LEDGER;
+  if (window.__LEDGER__) { LEDGER = window.__LEDGER__; return LEDGER; }
+  if (!LEDGER_P) {
+    const base = window.__DATA_BASE__ || "data/";
+    LEDGER_P = fetch(base + "zt_ledger.json", { cache: "no-cache" })
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then((j) => { LEDGER = j; return j; })
+      .catch((e) => { LEDGER_P = null; throw e; });
+  }
+  return LEDGER_P;
+}
+
+const LD_G = {
+  strong: ["强带动", "g-strong", "板块内第 1 个封板，且 15 分钟内 ≥2 只同板块个股跟风涨停"],
+  mid: ["有带动", "g-mid", "板块内第 1 个封板，且 30 分钟内 ≥1 只同板块个股跟风涨停"],
+  weak: ["弱带动", "g-weak", "板块内第 1 个封板但 30 分钟内无跟风；或板块内前 3 个封板且 30 分钟内 ≥1 只跟风"],
+  none: ["无带动", "g-none", "不是板块内前 3 个封板，或封板后没有同板块个股跟随"],
+  sole: ["独苗", "g-sole", "该板块当日只有它 1 只涨停"],
+  misc: ["杂项不评", "g-misc", "归在「其他概念 / 独立逻辑」杂项桶，不是真板块，不评带动性"],
+};
+const LD_WD = ["日", "一", "二", "三", "四", "五", "六"];
+
+function ldDate(d) {
+  const p = String(d || "").split("-");
+  if (p.length < 3) return { md: String(d || ""), wd: "" };
+  const dt = new Date(+p[0], +p[1] - 1, +p[2]);
+  return { md: `${p[1]}-${p[2]}`, wd: "周" + LD_WD[dt.getDay()] };
+}
+function ldDelta(sec) {
+  const s = Math.max(1, Math.round(Number(sec) || 0));
+  if (s < 60) return `+${s}秒`;
+  const m = Math.round(s / 60);
+  return m >= 60 ? `+${Math.floor(m / 60)}时${m % 60 ? (m % 60) + "分" : ""}` : `+${m}分`;
+}
+function ldRankWord(x) {
+  if (x.ms) return ["杂项桶", "w-misc"];
+  if (x.tr === 1) return [x.td > 1 ? "并列第一主线" : "当日第一主线", "w-main"];
+  if (x.tr <= 3) return ["前排题材", "w-front"];
+  if (x.tc >= 4) return ["中游题材", "w-mid"];
+  return ["支线题材", "w-tail"];
+}
+
+function ldDayHTML(x) {
+  const dd = ldDate(x.d);
+  const g = LD_G[x.g] || LD_G.none;
+  const rw = ldRankWord(x);
+  const tier = x.bt
+    ? `<span class="ld-tier top">全市场最高板${x.bd > 1 ? `（并列 ${x.bd} 只）` : "（唯一）"}</span>`
+    : `<span class="ld-tier">全市场最高 ${x.mx} 板 · 高度第 ${x.br} 档（同档 ${x.bd} 只）</span>`;
+  const tag = x.tp
+    ? `<span class="ld-tx${x.tx >= 3 ? " hi" : ""}">板块内最高板</span>`
+    : `<span class="ld-kv">板块内最高 ${x.tx} 板</span>`;
+  const ft = x.ft
+    ? `首封 <b class="num">${esc(x.ft)}</b>${x.fr ? ` · 板块内第 <b>${x.fr}</b> 个封板${x.fd > 1 ? "（并列）" : ""}` : ""}`
+    : "首封时间未披露";
+  const firstTag = x.fr === 1 && !x.ms ? `<span class="ld-first">板块首封</span>` : "";
+  const folLine = x.fa
+    ? `5分内 <b class="${x.f5 ? "up-t" : ""}">${x.f5}</b>只 · 15分内 <b class="${x.f15 ? "up-t" : ""}">${x.f15}</b>只 · 30分内 <b class="${x.f30 ? "up-t" : ""}">${x.f30}</b>只 · 当日合计 <b>${x.fa}</b>只`
+    : "它封板后，同板块没有其他个股再涨停";
+  const names = (x.fl || []).map(([n, dt]) => `<span class="ld-fn">${esc(n)}<i>${ldDelta(dt)}</i></span>`).join("")
+    + (x.fm ? `<span class="ld-fn more">等 ${x.fm} 只</span>` : "");
+  return `<div class="ld-day${x.bt ? " is-top" : ""}">
+    <div class="ld-dh">
+      <span class="ld-date">${dd.md}<em>${dd.wd}</em></span>
+      <span class="ld-b${x.b >= 2 ? " hi" : ""}">${x.b}板</span>
+      ${tier}
+      <span class="ld-g ${g[1]}" title="${esc(g[2])}">${g[0]}</span>
+    </div>
+    <div class="ld-dr">
+      <span class="ld-cat${x.ms ? " misc" : ""}">${esc(x.cat)}</span>
+      <span class="ld-pos ${rw[1]}">${rw[0]}</span>
+      <span class="ld-kv">板块涨停 <b>${x.tc}</b> 只 · 当日 <b>第 ${x.tr}</b>/${x.tt}${x.td > 1 ? "<i>并列</i>" : ""}</span>
+      ${tag}
+    </div>
+    <div class="ld-dr2">
+      <span class="ld-kv">${ft}</span>${firstTag}
+      ${x.ty ? `<span class="ld-ty">${esc(String(x.ty).replace(/板$/, ""))}板</span>` : ""}
+      ${x.bk ? `<span class="ld-bk">炸板 ${x.bk} 次</span>` : ""}
+    </div>
+    <div class="ld-dr3"><span class="ld-fl-lab">跟风</span><span class="ld-kv">${folLine}</span></div>
+    ${names ? `<div class="ld-fol">${names}</div>` : ""}
+    ${x.rs ? `<div class="ld-rs">涨停原因：${esc(x.rs)}</div>` : ""}
+  </div>`;
+}
+
+function ldStockHTML(s, dates) {
+  const days = (s.days || []).slice().reverse();
+  if (!days.length) return "";
+  const maxB = Math.max(...days.map((x) => x.b));
+  const topDays = days.filter((x) => x.bt);
+  const cats = {};
+  days.forEach((x) => { cats[x.cat] = (cats[x.cat] || 0) + 1; });
+  const catTxt = Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)}×${n}`).join(" · ");
+  const gc = {};
+  days.forEach((x) => { gc[x.g] = (gc[x.g] || 0) + 1; });
+  const gTxt = Object.keys(LD_G).filter((k) => gc[k])
+    .map((k) => `<span class="ld-gmini ${LD_G[k][1]}" title="${esc(LD_G[k][2])}">${LD_G[k][0]} ${gc[k]}</span>`).join("");
+  const last = days[0];
+  const lw = ldDate(last.d);
+  const d0 = (dates && dates[0]) || "", d1 = (dates && dates[dates.length - 1]) || "";
+  return `<div class="ld-sum">
+      <div class="ld-sline">
+        <span>涨停 <b class="num">${days.length}</b> 次</span>
+        <span>最高 <b class="num up-t">${maxB}</b> 板</span>
+        <span>全市场最高板 <b>${topDays.length}</b> 次${topDays.length ? `（${topDays.map((x) => ldDate(x.d).md).join("、")}）` : ""}</span>
+      </div>
+      <div class="ld-sline ld-ss">最近涨停 ${lw.md}（${lw.wd}）· ${last.b}板 · ${esc(last.cat)}</div>
+      <div class="ld-sline ld-ss">曾归板块：${catTxt}</div>
+      <div class="ld-sline ld-gsum">带动性：${gTxt || "—"}</div>
+    </div>
+    <div class="ld-hint">按日期倒序 · 时间为首次封板时间</div>
+    <div class="ld-days">${days.map(ldDayHTML).join("")}</div>
+    <div class="ld-foot">口径：板块＝当日涨停简图归类（无简图时退回同花顺原因归类）；排名＝该板块当日涨停家数在全部板块中排第几（并列同名次）；跟风＝它首次封板后同板块其他个股首次封板的时间差。带动性：强＝板块首封且15分内≥2只；中＝板块首封且30分内≥1只；弱＝板块首封无跟风，或前3个封板且30分内≥1只；无＝其余；「其他概念 / 独立逻辑」是杂项桶不评。数据覆盖 ${dates ? dates.length : 0} 个交易日（${d0} ~ ${d1}）。</div>`;
+}
+
+async function openStock(code, name) {
+  const mask = $("stkMask");
+  if (!mask) return;
+  const code6 = (String(code || "").match(/\d{6}/) || [""])[0];
+  $("stkName").textContent = name || code6 || "个股";
+  $("stkCode").textContent = code6;
+  $("stkBody").innerHTML = `<div class="ld-loading">正在加载连板履历…</div>`;
+  mask.hidden = false;
+  document.body.classList.add("stk-on");
+  const seq = ++LD_OPEN_SEQ;
+  let ld;
+  try { ld = await loadLedger(); } catch (e) {
+    $("stkBody").innerHTML = `<div class="ld-loading">连板台账加载失败：${esc(e.message)}</div>`;
+    return;
+  }
+  if (seq !== LD_OPEN_SEQ) return;
+  let s = (ld.stocks || {})[code6];
+  if (!s && name) for (const v of Object.values(ld.stocks || {})) if (v.name === name) { s = v; break; }
+  if (!s) {
+    $("stkBody").innerHTML = `<div class="ld-loading">近 ${(ld.dates || []).length} 个交易日（${(ld.dates || [])[0] || ""} ~ ${(ld.dates || []).slice(-1)[0] || ""}）没有「${esc(name || code6)}」的涨停记录。</div>`;
+    return;
+  }
+  $("stkName").textContent = s.name || name || code6;
+  $("stkCode").textContent = code6;
+  $("stkBody").innerHTML = ldStockHTML(s, ld.dates || []);
+  $("stkBody").scrollTop = 0;
+}
+
+function closeStock() {
+  const mask = $("stkMask");
+  if (!mask || mask.hidden) return;
+  mask.hidden = true;
+  document.body.classList.remove("stk-on");
+  LD_OPEN_SEQ++;
+}
+
+async function fillLedgerList() {
+  if (LD_FILLED) return;
+  const dl = $("ledgerList");
+  if (!dl) return;
+  const ld = await loadLedger();
+  dl.innerHTML = Object.entries(ld.stocks || {})
+    .sort((a, b) => (b[1].days || []).length - (a[1].days || []).length)
+    .map(([c, s]) => `<option value="${esc(s.name)}">${c} · ${(s.days || []).length}次涨停</option>`).join("");
+  LD_FILLED = true;
+}
+
+async function ledgerSearchGo() {
+  const inp = $("ledgerQ"), msg = $("ledgerMsg");
+  if (!inp) return;
+  const q = (inp.value || "").trim();
+  if (!q) { inp.focus(); return; }
+  msg.textContent = "";
+  let ld;
+  try { ld = await loadLedger(); } catch (e) { msg.textContent = "台账加载失败：" + e.message; return; }
+  const stocks = ld.stocks || {};
+  const m6 = (q.match(/\d{6}/) || [])[0];
+  let hit = m6 && stocks[m6] ? m6 : "";
+  if (!hit) {
+    const ql = q.toLowerCase();
+    for (const [c, s] of Object.entries(stocks)) if (String(s.name || "").toLowerCase() === ql) { hit = c; break; }
+  }
+  if (!hit) {
+    let best = "", bn = -1;
+    for (const [c, s] of Object.entries(stocks)) {
+      if (String(s.name || "").includes(q) || c.includes(q)) {
+        const n = (s.days || []).length;
+        if (n > bn) { best = c; bn = n; }
+      }
+    }
+    hit = best;
+  }
+  if (!hit) { msg.textContent = `没有找到「${q}」的涨停记录`; return; }
+  openStock(hit, stocks[hit].name);
 }
 
 /* ================= 复盘 ================= */
@@ -1495,6 +1691,22 @@ function initScrollSpy() {
 async function init() {
   if ($("jScore")) $("jScore").addEventListener("input", (e) => ($("jScoreVal").textContent = e.target.value));
   if ($("btnSave")) $("btnSave").addEventListener("click", saveReview);
+
+  // 个股连板履历：弹窗开关 + 搜索框 + 点股票名（.stk-link，事件委托，覆盖全页）
+  if ($("stkMask")) {
+    $("stkClose").addEventListener("click", closeStock);
+    $("stkMask").addEventListener("click", (e) => { if (e.target === $("stkMask")) closeStock(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeStock(); });
+  }
+  if ($("ledgerGo")) $("ledgerGo").addEventListener("click", () => ledgerSearchGo());
+  if ($("ledgerQ")) {
+    $("ledgerQ").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ledgerSearchGo(); } });
+    $("ledgerQ").addEventListener("focus", () => fillLedgerList().catch(() => {}));
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest ? e.target.closest(".stk-link") : null;
+    if (t) { e.preventDefault(); openStock(t.getAttribute("data-code"), t.getAttribute("data-name")); }
+  });
   $("btnExport").addEventListener("click", () => {
     if (OFFLINE) window.print();
     else window.open(`/api/export/${state.date}`, "_blank");
@@ -1534,6 +1746,9 @@ async function init() {
   $("dateSel").value = startDate;
   await switchDate(startDate);
   initScrollSpy();
+  // 直达某只个股的连板履历：?stk=002045（或带名称）
+  const stkWant = new URLSearchParams(location.search).get("stk");
+  if (stkWant) openStock(stkWant, "");
 
   $("btnRefresh").addEventListener("click", async () => {
     const btn = $("btnRefresh");
