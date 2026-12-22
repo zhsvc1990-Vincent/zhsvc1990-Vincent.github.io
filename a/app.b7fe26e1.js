@@ -1228,7 +1228,7 @@ function ldDayHTML(x) {
   const tier = x.bt
     ? `<span class="ld-tier top">全市场最高板${x.bd > 1 ? `（并列 ${x.bd} 只）` : "（唯一）"}</span>`
     : `<span class="ld-tier">全市场最高 ${x.mx} 板 · 高度第 ${x.br} 档（同档 ${x.bd} 只）</span>`;
-  const tag = x.tp
+  const tag = (x.tp && x.tx >= 2)
     ? `<span class="ld-tx${x.tx >= 3 ? " hi" : ""}">板块内最高板</span>`
     : `<span class="ld-kv">板块内最高 ${x.tx} 板</span>`;
   const ft = x.ft
@@ -1250,7 +1250,7 @@ function ldDayHTML(x) {
     <div class="ld-dr">
       <span class="ld-cat${x.ms ? " misc" : ""}">${esc(x.cat)}</span>
       <span class="ld-pos ${rw[1]}">${rw[0]}</span>
-      <span class="ld-kv">板块涨停 <b>${x.tc}</b> 只 · 当日 <b>第 ${x.tr}</b>/${x.tt}${x.td > 1 ? "<i>并列</i>" : ""}</span>
+      <span class="ld-kv">板块涨停 <b>${x.tc}</b> 只 · 当日 <b>第 ${x.tr}</b>/${x.tt}${x.td > 1 ? "<i>（并列）</i>" : ""}</span>
       ${tag}
     </div>
     <div class="ld-dr2">
