@@ -1213,85 +1213,258 @@ function ldDelta(sec) {
   const m = Math.round(s / 60);
   return m >= 60 ? `+${Math.floor(m / 60)}时${m % 60 ? (m % 60) + "分" : ""}` : `+${m}分`;
 }
-function ldRankWord(x) {
-  if (x.ms) return ["杂项桶", "w-misc"];
-  if (x.tr === 1) return [x.td > 1 ? "并列第一主线" : "当日第一主线", "w-main"];
-  if (x.tr <= 3) return ["前排题材", "w-front"];
-  if (x.tc >= 4) return ["中游题材", "w-mid"];
-  return ["支线题材", "w-tail"];
+/* ---------- 视图（2026-12-23 改版）：方案1 连板天梯（主视图）+ 方案2 当日封板瀑布（点某一天展开） ----------
+   天梯：横轴＝近 30 个交易日；柱高＝板数（★＝当日全市场最高板）；
+         三条轨道＝板块热度（深红 当日第1 / 橙 第2-3 / 灰 第4+ / 斜纹 杂项桶不评）、板块内首封位次（金色 #1）、15 分内跟风柱（柱高＝家数，颜色＝强/中/弱/无）。
+   瀑布：以它当天首次封板时刻为 0 点，横轴到 15:00（交易分钟，跨午休）；同板块其他个股按首次封板时间差打点；前 5/15/30 分钟打底色。 */
+let LDX = null;
+
+function ldMd(d) { return ldDate(d).md; }
+function ldClockMin(t) {                      // "HH:MM(:SS)" → 当日分钟数
+  const p = String(t || "").split(":").map(Number);
+  if (!p.length || isNaN(p[0])) return NaN;
+  return p[0] * 60 + (p[1] || 0) + (p[2] || 0) / 60;
+}
+function ldTIdx(m) {                          // 交易分钟序号：09:25=0 → 11:30=125 ｜ 13:00=125 → 15:00=245
+  if (isNaN(m)) return NaN;
+  if (m <= 11 * 60 + 30) return Math.max(0, Math.min(125, m - (9 * 60 + 25)));
+  return 125 + Math.max(0, Math.min(120, m - 13 * 60));
+}
+function ldGCls(g) {                          // 带动性 → 柱色类名
+  return (g === "strong" || g === "mid" || g === "weak" || g === "misc") ? g : "none";
 }
 
-function ldDayHTML(x) {
-  const dd = ldDate(x.d);
-  const g = LD_G[x.g] || LD_G.none;
-  const rw = ldRankWord(x);
-  const tier = x.bt
-    ? `<span class="ld-tier top">全市场最高板${x.bd > 1 ? `（并列 ${x.bd} 只）` : "（唯一）"}</span>`
-    : `<span class="ld-tier">全市场最高 ${x.mx} 板 · 高度第 ${x.br} 档（同档 ${x.bd} 只）</span>`;
-  const tag = (x.tp && x.tx >= 2)
-    ? `<span class="ld-tx${x.tx >= 3 ? " hi" : ""}">板块内最高板</span>`
-    : `<span class="ld-kv">板块内最高 ${x.tx} 板</span>`;
-  const ft = x.ft
-    ? `首封 <b class="num">${esc(x.ft)}</b>${x.fr ? ` · 板块内第 <b>${x.fr}</b> 个封板${x.fd > 1 ? "（并列）" : ""}` : ""}`
-    : "首封时间未披露";
-  const firstTag = x.fr === 1 && !x.ms ? `<span class="ld-first">板块首封</span>` : "";
-  const folLine = x.fa
-    ? `5分内 <b class="${x.f5 ? "up-t" : ""}">${x.f5}</b>只 · 15分内 <b class="${x.f15 ? "up-t" : ""}">${x.f15}</b>只 · 30分内 <b class="${x.f30 ? "up-t" : ""}">${x.f30}</b>只 · 当日合计 <b>${x.fa}</b>只`
-    : "它封板后，同板块没有其他个股再涨停";
-  const names = (x.fl || []).map(([n, dt]) => `<span class="ld-fn">${esc(n)}<i>${ldDelta(dt)}</i></span>`).join("")
-    + (x.fm ? `<span class="ld-fn more">等 ${x.fm} 只</span>` : "");
-  return `<div class="ld-day${x.bt ? " is-top" : ""}">
-    <div class="ld-dh">
-      <span class="ld-date">${dd.md}<em>${dd.wd}</em></span>
-      <span class="ld-b${x.b >= 2 ? " hi" : ""}">${x.b}板</span>
-      ${tier}
-      <span class="ld-g ${g[1]}" title="${esc(g[2])}">${g[0]}</span>
-    </div>
-    <div class="ld-dr">
-      <span class="ld-cat${x.ms ? " misc" : ""}">${esc(x.cat)}</span>
-      <span class="ld-pos ${rw[1]}">${rw[0]}</span>
-      <span class="ld-kv">板块涨停 <b>${x.tc}</b> 只 · 当日 <b>第 ${x.tr}</b>/${x.tt}${x.td > 1 ? "<i>（并列）</i>" : ""}</span>
-      ${tag}
-    </div>
-    <div class="ld-dr2">
-      <span class="ld-kv">${ft}</span>${firstTag}
-      ${x.ty ? `<span class="ld-ty">${esc(String(x.ty).replace(/板$/, ""))}板</span>` : ""}
-      ${x.bk ? `<span class="ld-bk">炸板 ${x.bk} 次</span>` : ""}
-    </div>
-    <div class="ld-dr3"><span class="ld-fl-lab">跟风</span><span class="ld-kv">${folLine}</span></div>
-    ${names ? `<div class="ld-fol">${names}</div>` : ""}
-    ${x.rs ? `<div class="ld-rs">涨停原因：${esc(x.rs)}</div>` : ""}
-  </div>`;
+function ldRankCell(x) {                      // 板块热度色块
+  if (x.ms) return `<span class="ldx-tc misc" title="杂项桶（不是具体板块，不参与排名）"><b class="r-full">杂</b><b class="r-solo">杂</b></span>`;
+  const cls = x.tr === 1 ? "main" : (x.tr <= 3 ? "front" : "tail");
+  const tip = `板块涨停 ${x.tc} 只 · 当日第 ${x.tr}/${x.tt}${x.td > 1 ? "（并列）" : ""}`;
+  return `<span class="ldx-tc ${cls}" title="${esc(tip)}"><b class="r-full">${x.tr}/${x.tt}</b><b class="r-solo">${x.tr}</b></span>`;
+}
+function ldFirstCell(x) {                     // 板块内首封位次
+  if (!x.fr) return `<span class="ldx-none">·</span>`;
+  if (x.ms) return `<span class="ldx-tf misc" title="杂项桶内第 ${x.fr} 个封板（不代表板块地位）"><b class="r-full">#${x.fr}</b><b class="r-solo">${x.fr}</b></span>`;
+  const cls = x.fr === 1 ? " first" : "";
+  return `<span class="ldx-tf${cls}" title="板块内第 ${x.fr} 个封板${x.fd > 1 ? "（并列）" : ""}"><b class="r-full">#${x.fr}</b><b class="r-solo">${x.fr}</b></span>`;
+}
+function ldFolkCell(x) {                      // 15 分内跟风柱
+  if (!x.ft) return `<span class="ldx-none">·</span>`;
+  const n = x.f15 || 0;
+  const h = 4 + Math.round(Math.min(n, 15) / 15 * 30);
+  const cls = ldGCls(x.g);
+  const gName = (LD_G[x.g] || LD_G.none)[0];
+  const num = n ? `<i class="ldx-gv" style="bottom:${h + 2}px">${n}</i>` : "";
+  return `<div class="ldx-gw" title="${esc(gName)} · 15分内跟风 ${n} 只"><i class="ldx-gb ${cls}" style="height:${h}px"></i>${num}</div>`;
 }
 
-function ldStockHTML(s, dates) {
-  const days = (s.days || []).slice().reverse();
-  if (!days.length) return "";
-  const maxB = Math.max(...days.map((x) => x.b));
-  const topDays = days.filter((x) => x.bt);
-  const cats = {};
-  days.forEach((x) => { cats[x.cat] = (cats[x.cat] || 0) + 1; });
-  const catTxt = Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)}×${n}`).join(" · ");
-  const gc = {};
-  days.forEach((x) => { gc[x.g] = (gc[x.g] || 0) + 1; });
-  const gTxt = Object.keys(LD_G).filter((k) => gc[k])
-    .map((k) => `<span class="ld-gmini ${LD_G[k][1]}" title="${esc(LD_G[k][2])}">${LD_G[k][0]} ${gc[k]}</span>`).join("");
-  const last = days[0];
-  const lw = ldDate(last.d);
-  const d0 = (dates && dates[0]) || "", d1 = (dates && dates[dates.length - 1]) || "";
-  return `<div class="ld-sum">
-      <div class="ld-sline">
-        <span>涨停 <b class="num">${days.length}</b> 次</span>
-        <span>最高 <b class="num up-t">${maxB}</b> 板</span>
-        <span>全市场最高板 <b>${topDays.length}</b> 次${topDays.length ? `（${topDays.map((x) => ldDate(x.d).md).join("、")}）` : ""}</span>
+function ldLadderRender(s, dates) {
+  const all = (s.days || []).slice().sort((a, b) => (a.d < b.d ? -1 : 1));
+  if (!all.length) { LDX = null; return null; }
+  let win = (dates || []).slice(-30);
+  let wset = new Set(win);
+  let wdays = all.filter((x) => wset.has(x.d));
+  if (!wdays.length) { wdays = all; win = wdays.map((x) => x.d); }      // 涨停日全在 30 日窗口之外时，退化为只画有涨停的那几天
+  if (!win.length) win = wdays.map((x) => x.d);
+  const byD = {}; wdays.forEach((x) => { byD[x.d] = x; });
+  const maxB = Math.max(...wdays.map((x) => x.b));
+  const topDays = wdays.filter((x) => x.bt);
+  const strongN = wdays.filter((x) => x.g === "strong").length;
+  const firstN = wdays.filter((x) => x.fr === 1 && !x.ms).length;
+  const catsAll = {}, catsReal = {};
+  wdays.forEach((x) => {
+    catsAll[x.cat] = (catsAll[x.cat] || 0) + 1;
+    if (!x.ms) catsReal[x.cat] = (catsReal[x.cat] || 0) + 1;
+  });
+  const mainCat = Object.entries(catsReal).sort((a, b) => b[1] - a[1])[0];
+  const catTxt = Object.entries(catsAll).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)}×${n}`).join(" · ");
+
+  // ① 一句话结论
+  const sum = `<div class="ldx-sum">
+      <span>近 <b>${win.length}</b> 个交易日</span>
+      <span>涨停 <b>${wdays.length}</b> 次</span>
+      <span>最高 <b class="up-t">${maxB}</b> 板</span>
+      <span>全市场最高板 <b>${topDays.length}</b> 次${topDays.length ? `（${topDays.map((x) => ldMd(x.d)).join("、")}）` : ""}</span>
+      ${mainCat ? `<span>主线 <b>${esc(mainCat[0])}×${mainCat[1]}</b></span>` : ""}
+      <span>强带动 <b class="${strongN ? "up-t" : ""}">${strongN}</b> 次</span>
+      <span>板块首封 <b>${firstN}</b> 次</span>
+    </div>
+    <div class="ldx-sub">曾归板块：${catTxt || "—"}　·　点柱子 → 下方看当天封板瀑布</div>`;
+
+  // ② 天梯三轨
+  const bars = [], datesH = [], catsH = [], firstH = [], folkH = [];
+  let lastDateIdx = -99, lastAlt = false;
+  win.forEach((d, i) => {
+    const x = byD[d];
+    if (!x) {
+      bars.push(`<div class="c"><div class="bwrap"><i class="ldx-zdot"></i></div></div>`);
+      datesH.push(`<div class="c"></div>`);
+      catsH.push(`<div class="c"><span class="ldx-none">·</span></div>`);
+      firstH.push(`<div class="c"><span class="ldx-none">·</span></div>`);
+      folkH.push(`<div class="c"><span class="ldx-none">·</span></div>`);
+      return;
+    }
+    const crown = x.bt ? `<i class="ldx-crown" title="当日全市场最高板">★</i>` : "";
+    bars.push(`<div class="c"><div class="bwrap"><div class="ldx-bar" style="height:calc(var(--bh) * ${x.b})">${crown}<span class="ldx-bv">${x.b}</span></div></div></div>`);
+    let alt = false;
+    if (i - lastDateIdx < 2) alt = !lastAlt;
+    lastDateIdx = i; lastAlt = alt;
+    datesH.push(`<div class="c"><span class="ldx-dt${alt ? " alt" : ""}">${d.slice(5)}</span></div>`);
+    catsH.push(`<div class="c">${ldRankCell(x)}</div>`);
+    firstH.push(`<div class="c">${ldFirstCell(x)}</div>`);
+    folkH.push(`<div class="c">${ldFolkCell(x)}</div>`);
+  });
+
+  const gl = [];
+  for (let k = 1; k <= maxB; k++) {
+    gl.push(`<i class="ldx-gl" style="bottom:calc(var(--bh) * ${k})"></i><b class="ldx-yl" style="bottom:calc(var(--bh) * ${k} - 6px)">${k}</b>`);
+  }
+
+  // 整列透明点击层（只在有涨停的日子可点）
+  const hits = win.map((d, i) => {
+    const x = byD[d];
+    if (!x) return `<button type="button" class="ldx-hit" disabled tabindex="-1" aria-hidden="true"></button>`;
+    const dd = ldDate(d);
+    const pos = x.ms ? "杂项桶（不排名）" : `${x.cat} 第${x.tr}/${x.tt}`;
+    const tip = `${dd.md} ${dd.wd} · ${x.b}板 · ${pos} · ${x.fr ? "首封#" + x.fr : ""} · ${(LD_G[x.g] || LD_G.none)[0]}`;
+    return `<button type="button" class="ldx-hit" data-i="${i}" title="${esc(tip)}" aria-label="${esc(tip)}" aria-pressed="false" onclick="ldSelectDay(${i})"></button>`;
+  }).join("");
+
+  const html = `${sum}
+    <div class="ldx-cal">
+      <div class="ldx-rows">
+        <div class="ldx-row ldx-bars">
+          <div class="ldx-lab"><span class="l-full">板数</span><span class="l-solo">板数</span></div>
+          <div class="ldx-cols ldx-plot" style="height:calc(var(--bh) * ${maxB} + 26px)">${gl.join("")}${bars.join("")}</div>
+        </div>
+        <div class="ldx-row ldx-dates"><div class="ldx-lab"></div><div class="ldx-cols">${datesH.join("")}</div></div>
+        <div class="ldx-row ldx-tr"><div class="ldx-lab"><span class="l-full">板块热度<em>名次/总数</em></span><span class="l-solo">板块热度</span></div><div class="ldx-cols">${catsH.join("")}</div></div>
+        <div class="ldx-row ldx-tr"><div class="ldx-lab"><span class="l-full">板块内首封</span><span class="l-solo">首封位次</span></div><div class="ldx-cols">${firstH.join("")}</div></div>
+        <div class="ldx-row ldx-tr ldx-tr-last"><div class="ldx-lab"><span class="l-full">15分内跟风<em>柱高=家数 · 颜色=评级</em></span><span class="l-solo">15分跟风</span></div><div class="ldx-cols">${folkH.join("")}</div></div>
+        <div class="ldx-hits">${hits}</div>
       </div>
-      <div class="ld-sline ld-ss">最近涨停 ${lw.md}（${lw.wd}）· ${last.b}板 · ${esc(last.cat)}</div>
-      <div class="ld-sline ld-ss">曾归板块：${catTxt}</div>
-      <div class="ld-sline ld-gsum">带动性：${gTxt || "—"}</div>
     </div>
-    <div class="ld-hint">按日期倒序 · 时间为首次封板时间</div>
-    <div class="ld-days">${days.map(ldDayHTML).join("")}</div>
-    <div class="ld-foot">口径：板块＝当日涨停简图归类（无简图时退回同花顺原因归类）；排名＝该板块当日涨停家数在全部板块中排第几（并列同名次）；跟风＝它首次封板后同板块其他个股首次封板的时间差。带动性：强＝板块首封且15分内≥2只；中＝板块首封且30分内≥1只；弱＝板块首封无跟风，或前3个封板且30分内≥1只；无＝其余；「其他概念 / 独立逻辑」是杂项桶不评。数据覆盖 ${dates ? dates.length : 0} 个交易日（${d0} ~ ${d1}）。</div>`;
+    <div class="ldx-legend">
+      <span class="lgi"><i class="sw main"></i>板块当日第1</span>
+      <span class="lgi"><i class="sw front"></i>第2–3</span>
+      <span class="lgi"><i class="sw tail"></i>第4及以后</span>
+      <span class="lgi"><i class="sw misc"></i>杂项桶（不评）</span>
+      <span class="lgi lgap">带动：</span>
+      <span class="lgi"><i class="swt strong"></i>强</span>
+      <span class="lgi"><i class="swt mid"></i>中</span>
+      <span class="lgi"><i class="swt weak"></i>弱</span>
+      <span class="lgi"><i class="swt none"></i>无</span>
+      <span class="lgi"><i class="gold">★</i>当日全市场最高板</span>
+    </div>
+    <div class="ldx-detail" id="ldxDetail"></div>`;
+
+  LDX = { name: s.name || "", win, byD, wdays };
+  return { html, defaultSel: win.indexOf(wdays[wdays.length - 1].d) };
+}
+
+function ldSelectDay(i) {
+  if (!LDX) return;
+  const x = LDX.byD[LDX.win[i]];
+  if (!x) return;
+  LDX.sel = i;
+  const body = $("stkBody"); if (!body) return;
+  body.querySelectorAll(".ldx-hit").forEach((b) => {
+    const on = +b.dataset.i === i;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const det = $("ldxDetail");
+  if (det) det.innerHTML = ldWaterfallHTML(x, LDX);
+}
+
+function ldWaterNote(x) {
+  const g = LD_G[x.g] || LD_G.none;
+  if (!x.ft) return "这一天没有披露首次封板时间，只能看板数与板块家数。";
+  if (x.ms) return "它归在杂项桶（不是具体板块），排名与带动性不参与评比；这里只把同桶里随后封板的个股按时间排开。";
+  if (x.g === "sole" || x.tc <= 1) return `${esc(x.ft)} 封板，该板块当日只有它 1 只涨停（独苗），没有可比对象。`;
+  const a = [];
+  if (x.fr === 1) a.push(`${esc(x.ft)} 它是板块内第 1 个封板`);
+  else a.push(`${esc(x.ft)} 它在板块内第 ${x.fr} 个封板${x.fd > 1 ? "（并列）" : ""}，不是首封`);
+  if (x.fa) a.push(`封板后 5 分内 ${x.f5 || 0} 只、15 分内 ${x.f15 || 0} 只、30 分内 ${x.f30 || 0} 只跟风；当日板块 ${x.tc} 只涨停有 ${x.fa} 只在它之后封板`);
+  else a.push("它封板后，同板块没有其他个股再涨停");
+  let tail = ` ⇒ <b>${g[0]}</b>`;
+  if (x.g === "none" && x.fr > 3) tail = `（不是板块内前 3 个封板，按口径不算带动）⇒ <b>${g[0]}</b>`;
+  else if (x.g === "weak" && x.fr === 1) tail = `（首封但 30 分内没有跟风）⇒ <b>${g[0]}</b>`;
+  else if (x.g === "weak") tail = `（前 3 个封板且 30 分内有跟风）⇒ <b>${g[0]}</b>`;
+  return a.join(" → ") + tail;
+}
+
+function ldWaterfallHTML(x, st) {
+  const g = LD_G[x.g] || LD_G.none;
+  const dd = ldDate(x.d);
+  const selfName = esc((st && st.name) || "");
+  const ftMin = ldClockMin(x.ft);
+  const hasT = !isNaN(ftMin);
+  const f0 = hasT ? ldTIdx(ftMin) : 0;
+  const T = hasT ? Math.max(1, 245 - f0) : 1;
+  const fl = (x.fl || []).slice().sort((a, b) => a[1] - b[1]);
+  const posOf = (sec) => Math.max(0, Math.min(100, (ldTIdx(ftMin + sec / 60) - f0) / T * 100));
+
+  // 顶部标签
+  const chips = [];
+  chips.push(`<span class="ldw-chip b">${x.b}板</span>`);
+  if (x.bt) chips.push(`<span class="ldw-chip bt">全市场最高板${x.bd > 1 ? `（并列 ${x.bd} 只）` : "（唯一）"}</span>`);
+  if (x.ms) {
+    chips.push(`<span class="ldw-chip cat misc">${esc(x.cat)} · 杂项桶</span>`);
+    chips.push(`<span class="ldw-chip">杂项桶 ${x.tc} 只 · 不排名</span>`);
+  } else {
+    chips.push(`<span class="ldw-chip cat">${esc(x.cat)}</span>`);
+    chips.push(`<span class="ldw-chip">板块涨停 ${x.tc} 只 · 当日第 ${x.tr}/${x.tt}${x.td > 1 ? "（并列）" : ""}</span>`);
+  }
+  if (x.fr) chips.push(`<span class="ldw-chip${x.fr === 1 && !x.ms ? " gold" : ""}">${x.fr === 1 && !x.ms ? "板块首封 #1" : `${x.ms ? "桶内" : "板块内"}第 ${x.fr} 个封板`}</span>`);
+  chips.push(`<span class="ld-g ${g[1]}" title="${esc(g[2])}">${g[0]}</span>`);
+
+  // 时间轴
+  let chart = "";
+  if (hasT) {
+    const TICKS = [[35, "10:00", 1], [65, "10:30", 0], [95, "11:00", 1], [125, "11:30/13:00", 0], [155, "13:30", 1], [185, "14:00", 0], [215, "14:30", 1]];
+    let ticks = `<span class="ldw-tk start" style="left:0">${esc(x.ft)}</span>`;
+    TICKS.forEach(([idx, lab0, opt]) => {
+      const p = (idx - f0) / T * 100;
+      const noon = idx === 125;
+      const lab = noon && f0 >= 110 ? "13:00" : lab0;            // 上午尾盘才封板的，午休刻度只写 13:00
+      const minP = opt ? 12 : (noon ? 7 : 12);
+      if (p >= minP && p <= 84) ticks += `<span class="ldw-tk${opt ? " opt" : ""}${p < 13 ? " rt" : ""}" style="left:${p.toFixed(2)}%">${lab}</span>`;
+    });
+    ticks += `<span class="ldw-tk end" style="left:100%">15:00</span>`;
+
+    const marks = [5, 15, 30].filter((m) => T > m + 0.5).map((m) => ({ m, p: m / T * 100 }));
+    const zones = marks.map(({ p }, i) => {
+      const prev = i === 0 ? 0 : marks[i - 1].p;
+      return `<i class="ldw-zone z${i + 1}" style="left:${prev.toFixed(2)}%;width:${(p - prev).toFixed(2)}%"></i>`;
+    }).join("");
+    const vls = marks.map(({ p }) => `<i class="ldw-vl" style="left:${p.toFixed(2)}%"></i>`).join("");
+    const mks = marks.map(({ m, p }) => `<span class="ldw-mk${m === 5 ? " m5" : ""}" style="left:${p.toFixed(2)}%">+${m}′</span>`).join("");
+
+    const selfLabel = `${esc(x.ft)} ${x.ty ? esc(x.ty) : "封板"}${x.fr === 1 && !x.ms ? " · 板块首封" : ""}`;
+    let rows = `<div class="ldw-r self"><div class="nm">${selfName}</div><div class="tl"><i class="ldw-bar" style="width:16px"></i><i class="ldw-dot" style="left:0"></i><span class="ldw-dl" style="left:0">${selfLabel}</span></div></div>`;
+    fl.forEach(([n, sec]) => {
+      const p = posOf(sec);
+      const lt = p > 66;
+      rows += `<div class="ldw-r"><div class="nm">${esc(n)}</div><div class="tl"><i class="ldw-bar" style="width:${Math.max(0.5, p).toFixed(2)}%"></i><i class="ldw-dot" style="left:${p.toFixed(2)}%"></i><span class="ldw-dl${lt ? " lt" : ""}" style="left:${p.toFixed(2)}%">${ldDelta(sec)}</span></div></div>`;
+    });
+    if (x.fm) rows += `<div class="ldw-r more"><div class="nm">…</div><div class="tl"><span class="ldw-dl2">后面还有 ${x.fm} 只跟风（只画最早的 ${fl.length} 只）</span></div></div>`;
+    else if (!fl.length) rows += `<div class="ldw-r more"><div class="nm"></div><div class="tl"><span class="ldw-dl2">它封板后，同板块没有其他个股再涨停</span></div></div>`;
+
+    chart = `<div class="ldw-chart">
+        <div class="ldw-axrow"><div class="nm"></div><div class="ax">${ticks}</div></div>
+        <div class="ldw-axrow mk"><div class="nm"></div><div class="ax">${mks}</div></div>
+        <div class="ldw-body"><div class="ldw-bg">${zones}${vls}</div>${rows}</div>
+      </div>`;
+  }
+
+  const cnt = hasT ? `<div class="ldw-cnt"><span>${x.ms ? "同杂项桶随后封板" : "封板后同板块跟风"}</span><b>5分内 <em>${x.f5 || 0}</em></b><b>15分内 <em>${x.f15 || 0}</em></b><b>30分内 <em>${x.f30 || 0}</em></b><b>当日合计 <em>${x.fa || 0}</em>${x.ms ? "" : (x.tc ? `（板块共 ${x.tc} 只）` : "")}</b></div>` : "";
+
+  return `<div class="ldw">
+      <div class="ldw-hd"><span class="ldw-ttl">${dd.md} <em>${dd.wd}</em></span>${chips.join("")}</div>
+      ${chart}
+      ${cnt}
+      <div class="ldw-note">${ldWaterNote(x)}</div>
+      ${x.rs ? `<div class="ldw-rs">涨停原因：${esc(x.rs)}</div>` : ""}
+    </div>`;
 }
 
 async function openStock(code, name) {
@@ -1301,6 +1474,7 @@ async function openStock(code, name) {
   $("stkName").textContent = name || code6 || "个股";
   $("stkCode").textContent = code6;
   $("stkBody").innerHTML = `<div class="ld-loading">正在加载连板履历…</div>`;
+  LDX = null;
   mask.hidden = false;
   document.body.classList.add("stk-on");
   const seq = ++LD_OPEN_SEQ;
@@ -1318,8 +1492,16 @@ async function openStock(code, name) {
   }
   $("stkName").textContent = s.name || name || code6;
   $("stkCode").textContent = code6;
-  $("stkBody").innerHTML = ldStockHTML(s, ld.dates || []);
+  LDX = null;
+  const view = ldLadderRender(s, ld.dates || []);
+  $("stkBody").innerHTML = view.html;
   $("stkBody").scrollTop = 0;
+  let sel = view.defaultSel;                     // 默认选中最近一个涨停日
+  try {                                          // 直链某一天：?stk=000573&d=2026-12-22 → 直接展开那天的封板瀑布
+    const want = new URLSearchParams(location.search).get("d");
+    if (want && LDX && LDX.byD[want]) { const k = LDX.win.indexOf(want); if (k >= 0) sel = k; }
+  } catch (e) {}
+  ldSelectDay(sel);
 }
 
 function closeStock() {
@@ -1327,6 +1509,7 @@ function closeStock() {
   if (!mask || mask.hidden) return;
   mask.hidden = true;
   document.body.classList.remove("stk-on");
+  LDX = null;
   LD_OPEN_SEQ++;
 }
 
