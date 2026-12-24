@@ -1536,7 +1536,7 @@ function ldRelayRows(x, st, data) {
     const bdN = p.rec && p.rec.b ? Number(p.rec.b) : 0;
     const bd = bdN ? `<i class="ldr-bd${bdN >= 2 ? " hot" : ""}">${bdN}板</i>` : "";
     rows.push(`<div class="ldr-row${p.self ? " self" : ""}">
-        <div class="nm">${esc(p.name)}${bd}</div>
+        <div class="nm"><span class="nm-t">${esc(p.name)}</span>${bd}</div>
         <div class="tl">
           <svg class="ldr-svg" viewBox="0 0 242 20" preserveAspectRatio="none" aria-hidden="true">
             <line class="ldr-base" vector-effect="non-scaling-stroke" x1="0" y1="${Y(0).toFixed(1)}" x2="242" y2="${Y(0).toFixed(1)}"/>
