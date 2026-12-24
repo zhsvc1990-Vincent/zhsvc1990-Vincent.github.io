@@ -1256,7 +1256,7 @@ function ldFolkCell(x) {                      // 15 分内跟风柱
   return `<div class="ldx-gw" title="${esc(gName)} · 15分内跟风 ${n} 只"><i class="ldx-gb ${cls}" style="height:${h}px"></i>${num}</div>`;
 }
 
-function ldLadderRender(s, dates) {
+function ldLadderRender(s, dates, code6) {
   const all = (s.days || []).slice().sort((a, b) => (a.d < b.d ? -1 : 1));
   if (!all.length) { LDX = null; return null; }
   let win = (dates || []).slice(-30);
@@ -1356,7 +1356,7 @@ function ldLadderRender(s, dates) {
     </div>
     <div class="ldx-detail" id="ldxDetail"></div>`;
 
-  LDX = { name: s.name || "", win, byD, wdays };
+  LDX = { name: s.name || "", code: code6 || "", win, byD, wdays, sel: null, view: "relay", relay: false };
   return { html, defaultSel: win.indexOf(wdays[wdays.length - 1].d) };
 }
 
@@ -1365,14 +1365,15 @@ function ldSelectDay(i) {
   const x = LDX.byD[LDX.win[i]];
   if (!x) return;
   LDX.sel = i;
+  LDX.view = "relay";            // 默认：分时接力；没有分时文件的日子在 ldRenderDetail 里自动回退封板瀑布
+  LDX.relay = false;
   const body = $("stkBody"); if (!body) return;
   body.querySelectorAll(".ldx-hit").forEach((b) => {
     const on = +b.dataset.i === i;
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
-  const det = $("ldxDetail");
-  if (det) det.innerHTML = ldWaterfallHTML(x, LDX);
+  ldRenderDetail(i);
 }
 
 function ldWaterNote(x) {
@@ -1404,18 +1405,7 @@ function ldWaterfallHTML(x, st) {
   const posOf = (sec) => Math.max(0, Math.min(100, (ldTIdx(ftMin + sec / 60) - f0) / T * 100));
 
   // 顶部标签
-  const chips = [];
-  chips.push(`<span class="ldw-chip b">${x.b}板</span>`);
-  if (x.bt) chips.push(`<span class="ldw-chip bt">全市场最高板${x.bd > 1 ? `（并列 ${x.bd} 只）` : "（唯一）"}</span>`);
-  if (x.ms) {
-    chips.push(`<span class="ldw-chip cat misc">${esc(x.cat)} · 杂项桶</span>`);
-    chips.push(`<span class="ldw-chip">杂项桶 ${x.tc} 只 · 不排名</span>`);
-  } else {
-    chips.push(`<span class="ldw-chip cat">${esc(x.cat)}</span>`);
-    chips.push(`<span class="ldw-chip">板块涨停 ${x.tc} 只 · 当日第 ${x.tr}/${x.tt}${x.td > 1 ? "（并列）" : ""}</span>`);
-  }
-  if (x.fr) chips.push(`<span class="ldw-chip${x.fr === 1 && !x.ms ? " gold" : ""}">${x.fr === 1 && !x.ms ? "板块首封 #1" : `${x.ms ? "桶内" : "板块内"}第 ${x.fr} 个封板`}</span>`);
-  chips.push(`<span class="ld-g ${g[1]}" title="${esc(g[2])}">${g[0]}</span>`);
+  const chips = ldDayChips(x);
 
   // 时间轴
   let chart = "";
@@ -1459,12 +1449,169 @@ function ldWaterfallHTML(x, st) {
   const cnt = hasT ? `<div class="ldw-cnt"><span>${x.ms ? "同杂项桶随后封板" : "封板后同板块跟风"}</span><b>5分内 <em>${x.f5 || 0}</em></b><b>15分内 <em>${x.f15 || 0}</em></b><b>30分内 <em>${x.f30 || 0}</em></b><b>当日合计 <em>${x.fa || 0}</em>${x.ms ? "" : (x.tc ? `（板块共 ${x.tc} 只）` : "")}</b></div>` : "";
 
   return `<div class="ldw">
-      <div class="ldw-hd"><span class="ldw-ttl">${dd.md} <em>${dd.wd}</em></span>${chips.join("")}</div>
+      <div class="ldw-hd"><span class="ldw-ttl">${dd.md} <em>${dd.wd}</em></span>${chips}${(st && st.relay && !x.ms) ? `<button type="button" class="ldr-tg" onclick="ldSwitchView()">看分时接力</button>` : ""}</div>
       ${chart}
       ${cnt}
       <div class="ldw-note">${ldWaterNote(x)}</div>
       ${x.rs ? `<div class="ldw-rs">涨停原因：${esc(x.rs)}</div>` : ""}
     </div>`;
+}
+
+/* ---------- 2026-12-24 新增：当日分时接力（方案C） ----------
+   数据：data/intraday_<date>.json（tools/build_zt_intraday.py 收盘后抓，1 分钟涨跌幅%，242 个点）
+   一只股票一行（主股 + 同板块当日涨停股，按首封时间从上到下），每行＝该股当天 1 分钟折线：
+   蓝线＝还在爬，红线＝封在涨停（红线断回蓝线＝炸板），顶到行顶＝涨停价。
+   没有分时文件的日子 / 杂项桶 / 没有首封时间 → 自动回退原来的「封板瀑布」。 */
+let LD_INTRADAY = {}, LD_IP = {}, LD_RSEQ = 0;
+
+function ldIntraday(date) {
+  if (window.__INTRADAY__ && window.__INTRADAY__[date]) { LD_INTRADAY[date] = window.__INTRADAY__[date]; return Promise.resolve(LD_INTRADAY[date]); }
+  if (LD_INTRADAY[date]) return Promise.resolve(LD_INTRADAY[date]);
+  if (LD_IP[date]) return LD_IP[date];
+  const base = window.__DATA_BASE__ || "data/";
+  LD_IP[date] = fetch(`${base}intraday_${date}.json`, { cache: "no-cache" })
+    .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then((j) => { LD_INTRADAY[date] = j; return j; })
+    .catch((e) => { delete LD_IP[date]; throw e; });
+  return LD_IP[date];
+}
+
+function ldPeers(x, code6) {
+  // 同板块当日涨停股（不含杂项桶），按首封时间排 → 主股排第几位＝它在板块内的封板顺序
+  const out = [];
+  const stocks = (LEDGER && LEDGER.stocks) || {};
+  for (const c in stocks) {
+    const s = stocks[c];
+    const d = (s.days || []).find((q) => q.d === x.d);
+    if (!d || d.ms || d.cat !== x.cat) continue;
+    const t = ldClockMin(d.ft);
+    out.push({ code: c, name: s.name || c, rec: d, t: isNaN(t) ? 1e9 : t, self: c === code6 });
+  }
+  out.sort((a, b) => a.t - b.t || (a.self ? -1 : b.self ? 1 : 0));
+  return out;
+}
+
+const LDR_TICKS = [[0, "09:30", "start"], [60, "10:30", ""], [120, "11:30/13:00", "mid"], [181, "14:00", ""], [241, "15:00", "end"]];
+
+function ldRelayRows(x, st, data) {
+  const peers = ldPeers(x, st.code || "");
+  const stocks = (data && data.stocks) || {};
+  const mainT = ldClockMin(x.ft);
+  const rows = [];
+  let skip = 0;
+  peers.forEach((p) => {
+    const ip = stocks[p.code];
+    const arr = ip && ip.p;
+    if (!arr || arr.length < 60) { skip++; return; }
+    const mx = Math.max.apply(null, arr);
+    if (!(mx > 0)) { skip++; return; }
+    // SVG viewBox 242×20：x＝分钟点下标（0=09:30 … 241=15:00），y 把 0%→涨停 归一到 14.7→2.2
+    const Y = (v) => 18.4 - (Math.max(-0.3, Math.min(1.03, v)) + 0.3) / 1.33 * 16.6;
+    let pts = "", onRuns = [], run = null, sealIdx = -1;
+    const norm = new Array(arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      const v = arr[i] / mx;
+      norm[i] = v;
+      pts += (i ? " " : "") + i + "," + Y(v).toFixed(1);
+      if (v >= 0.995) {
+        if (sealIdx < 0) sealIdx = i;
+        if (run) run.push(i); else { run = [i]; onRuns.push(run); }
+      } else run = null;
+    }
+    if (sealIdx < 0) sealIdx = Math.max(0, arr.indexOf(mx));
+    const onPts = onRuns.map((r) => r.length > 1
+      ? `<polyline class="ldr-ln on" vector-effect="non-scaling-stroke" points="${r.map((i) => i + "," + Y(norm[i]).toFixed(1)).join(" ")}"/>`
+      : `<line class="ldr-ln on" vector-effect="non-scaling-stroke" x1="${r[0]}" y1="${Y(norm[r[0]]).toFixed(1)}" x2="${r[0]}" y2="${Y(norm[r[0]]).toFixed(1)}"/>`).join("");
+    const left = (sealIdx / 241 * 100).toFixed(2);
+    let top = "", sub = "";
+    if (p.self) {
+      top = `<b class="gold">${esc(x.ty || "封板")}</b>`;
+      sub = String(x.ft || "").slice(0, 5);
+    } else {
+      const sec = Math.round((p.t - mainT) * 60);
+      // sec = 跟风股首封 - 主股首封：>0 晚于主股（+2秒/+5分）；<0 比主股还早（早5分）；=0 同步
+      top = sec > 0 ? `<b>${ldDelta(sec)}</b>` : (sec < 0 ? `<b class="early">早${ldDelta(-sec).replace("+", "")}</b>` : `<b>同步</b>`);
+      sub = String(p.rec.ft || "").slice(0, 5);
+    }
+    rows.push(`<div class="ldr-row${p.self ? " self" : ""}">
+        <div class="nm">${esc(p.name)}</div>
+        <div class="tl">
+          <svg class="ldr-svg" viewBox="0 0 242 20" preserveAspectRatio="none" aria-hidden="true">
+            <line class="ldr-base" vector-effect="non-scaling-stroke" x1="0" y1="${Y(0).toFixed(1)}" x2="242" y2="${Y(0).toFixed(1)}"/>
+            <polyline class="ldr-ln" vector-effect="non-scaling-stroke" points="${pts}"/>${onPts}
+          </svg>
+          <i class="ldr-dot" style="left:${left}%"></i>
+        </div>
+        <div class="rt">${top}<span>${esc(sub)}</span></div>
+      </div>`);
+  });
+  return { rows, skip };
+}
+
+function ldDayChips(x) {
+  const g = LD_G[x.g] || LD_G.none;
+  const chips = [];
+  chips.push(`<span class="ldw-chip b">${x.b}板</span>`);
+  if (x.bt) chips.push(`<span class="ldw-chip bt">全市场最高板${x.bd > 1 ? `（并列 ${x.bd} 只）` : "（唯一）"}</span>`);
+  if (x.ms) {
+    chips.push(`<span class="ldw-chip cat misc">${esc(x.cat)} · 杂项桶</span>`);
+    chips.push(`<span class="ldw-chip">杂项桶 ${x.tc} 只 · 不排名</span>`);
+  } else {
+    chips.push(`<span class="ldw-chip cat">${esc(x.cat)}</span>`);
+    chips.push(`<span class="ldw-chip">板块涨停 ${x.tc} 只 · 当日第 ${x.tr}/${x.tt}${x.td > 1 ? "（并列）" : ""}</span>`);
+  }
+  if (x.fr) chips.push(`<span class="ldw-chip${x.fr === 1 && !x.ms ? " gold" : ""}">${x.fr === 1 && !x.ms ? "板块首封 #1" : `${x.ms ? "桶内" : "板块内"}第 ${x.fr} 个封板`}</span>`);
+  chips.push(`<span class="ld-g ${g[1]}" title="${esc(g[2])}">${g[0]}</span>`);
+  return chips.join("");
+}
+
+function ldRelayHTML(x, st, data, canFall) {
+  const dd = ldDate(x.d);
+  const { rows, skip } = ldRelayRows(x, st, data);
+  let ticks = "";
+  LDR_TICKS.forEach(([i, lab, cls]) => {
+    ticks += `<span class="ldr-tk ${cls}" style="left:${(i / 241 * 100).toFixed(2)}%">${lab}</span>`;
+  });
+  const cnt = `<div class="ldw-cnt"><span>封板后同板块跟风</span><b>5分内 <em>${x.f5 || 0}</em></b><b>15分内 <em>${x.f15 || 0}</em></b><b>30分内 <em>${x.f30 || 0}</em></b><b>当日合计 <em>${x.fa || 0}</em>${x.tc ? `（板块共 ${x.tc} 只）` : ""}</b></div>`;
+  const tg = canFall ? `<button type="button" class="ldr-tg" onclick="ldSwitchView()">看封板瀑布</button>` : "";
+  return `<div class="ldw ldr">
+      <div class="ldw-hd"><span class="ldw-ttl">${dd.md} <em>${dd.wd}</em></span>${ldDayChips(x)}${tg}</div>
+      <div class="ldr-cap">当日分时接力 · 按首封先后（每行＝该股当天 1 分钟涨幅，顶到行顶＝涨停）<span class="ldr-k"><i class="k-on"></i>封在涨停</span><span class="ldr-k"><i class="k-off"></i>还在爬</span></div>
+      <div class="ldr-chart">
+        <div class="ldr-rows">${rows.join("")}</div>
+        <div class="ldr-ax"><div class="nm"></div><div class="ax">${ticks}</div><div class="rt"></div></div>
+      </div>
+      ${cnt}
+      <div class="ldw-note">${ldWaterNote(x)}<br>每行是它自己当天的 1 分钟走势：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；行越靠下＝跟得越慢。${skip ? `（另有 ${skip} 只没有分时数据，未画出）` : ""}</div>
+      ${x.rs ? `<div class="ldw-rs">涨停原因：${esc(x.rs)}</div>` : ""}
+    </div>`;
+}
+
+async function ldRenderDetail(i) {
+  const det = $("ldxDetail");
+  if (!det || !LDX) return;
+  const x = LDX.byD[LDX.win[i]];
+  if (!x) return;
+  const seq = ++LD_RSEQ;
+  const canRelay = !x.ms && !!x.ft && !isNaN(ldClockMin(x.ft)) && !!LEDGER;
+  if (!canRelay) { LDX.relay = false; det.innerHTML = ldWaterfallHTML(x, LDX); return; }
+  if (LDX.view === "fall" && LDX.relay) { det.innerHTML = ldWaterfallHTML(x, LDX); return; }
+  const cached = LD_INTRADAY[x.d] || (window.__INTRADAY__ && window.__INTRADAY__[x.d]);
+  if (!cached) det.innerHTML = `<div class="ld-loading">正在加载 ${ldMd(x.d)} 当日分时…</div>`;
+  let data = null;
+  try { data = await ldIntraday(x.d); } catch (e) { data = null; }
+  if (seq !== LD_RSEQ || !LDX || LDX.sel !== i) return;
+  const selfArr = data && data.stocks && data.stocks[LDX.code] && data.stocks[LDX.code].p;
+  if (!selfArr || selfArr.length < 60) { LDX.relay = false; det.innerHTML = ldWaterfallHTML(x, LDX); return; }
+  LDX.relay = true;
+  if (LDX.view === "fall") { det.innerHTML = ldWaterfallHTML(x, LDX); return; }
+  det.innerHTML = ldRelayHTML(x, LDX, data, true);
+}
+
+function ldSwitchView() {
+  if (!LDX || LDX.sel == null) return;
+  LDX.view = (LDX.view === "relay") ? "fall" : "relay";
+  ldRenderDetail(LDX.sel);
 }
 
 async function openStock(code, name) {
@@ -1493,7 +1640,7 @@ async function openStock(code, name) {
   $("stkName").textContent = s.name || name || code6;
   $("stkCode").textContent = code6;
   LDX = null;
-  const view = ldLadderRender(s, ld.dates || []);
+  const view = ldLadderRender(s, ld.dates || [], code6);
   $("stkBody").innerHTML = view.html;
   $("stkBody").scrollTop = 0;
   let sel = view.defaultSel;                     // 默认选中最近一个涨停日
