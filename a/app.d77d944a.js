@@ -1568,6 +1568,10 @@ function ldDayChips(x) {
 function ldRelayHTML(x, st, data, canFall) {
   const dd = ldDate(x.d);
   const { rows, skip } = ldRelayRows(x, st, data);
+  // 历史日（新浪 5 分钟收盘补档）文件里带 res:"5m"，文案随粒度切换
+  const is5m = !!(data && data.res === "5m");
+  const unit = is5m ? "5 分钟" : "1 分钟";
+  const gran = is5m ? "· 历史日按 5 分钟收盘补档" : "";
   let ticks = "";
   LDR_TICKS.forEach(([i, lab, cls]) => {
     ticks += `<span class="ldr-tk ${cls}" style="left:${(i / 241 * 100).toFixed(2)}%">${lab}</span>`;
@@ -1576,13 +1580,13 @@ function ldRelayHTML(x, st, data, canFall) {
   const tg = canFall ? `<button type="button" class="ldr-tg" onclick="ldSwitchView()">看封板瀑布</button>` : "";
   return `<div class="ldw ldr">
       <div class="ldw-hd"><span class="ldw-ttl">${dd.md} <em>${dd.wd}</em></span>${ldDayChips(x)}${tg}</div>
-      <div class="ldr-cap">当日分时接力 · 按首封先后（每行＝该股当天 1 分钟涨幅，顶到行顶＝涨停）<span class="ldr-k"><i class="k-on"></i>封在涨停</span><span class="ldr-k"><i class="k-off"></i>还在爬</span></div>
+      <div class="ldr-cap">当日分时接力 · 按首封先后（每行＝该股当天 ${unit}涨幅，顶到行顶＝涨停${gran}）<span class="ldr-k"><i class="k-on"></i>封在涨停</span><span class="ldr-k"><i class="k-off"></i>还在爬</span></div>
       <div class="ldr-chart">
         <div class="ldr-rows">${rows.join("")}</div>
         <div class="ldr-ax"><div class="nm"></div><div class="ax">${ticks}</div><div class="rt"></div></div>
       </div>
       ${cnt}
-      <div class="ldw-note">${ldWaterNote(x)}<br>每行是它自己当天的 1 分钟走势：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；行越靠下＝跟得越慢。${skip ? `（另有 ${skip} 只没有分时数据，未画出）` : ""}</div>
+      <div class="ldw-note">${ldWaterNote(x)}<br>每行是它自己当天的 ${unit}走势：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；行越靠下＝跟得越慢。${skip ? `（另有 ${skip} 只没有分时数据，未画出）` : ""}</div>
       ${x.rs ? `<div class="ldw-rs">涨停原因：${esc(x.rs)}</div>` : ""}
     </div>`;
 }
