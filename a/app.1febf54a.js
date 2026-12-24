@@ -1571,7 +1571,7 @@ function ldRelayHTML(x, st, data, canFall) {
   // 历史日（新浪 5 分钟收盘补档）文件里带 res:"5m"，文案随粒度切换
   const is5m = !!(data && data.res === "5m");
   const unit = is5m ? "5 分钟" : "1 分钟";
-  const gran = is5m ? "· 历史日按 5 分钟收盘补档" : "";
+  const gran = is5m ? " · 历史日按 5 分钟收盘补档" : "";
   let ticks = "";
   LDR_TICKS.forEach(([i, lab, cls]) => {
     ticks += `<span class="ldr-tk ${cls}" style="left:${(i / 241 * 100).toFixed(2)}%">${lab}</span>`;
