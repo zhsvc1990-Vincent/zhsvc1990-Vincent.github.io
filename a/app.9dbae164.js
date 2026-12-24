@@ -734,7 +734,7 @@ function renderThemeRow(panel) {
     const nf = typeof r.new_first === "number" ? r.new_first : nfOf(tr);
     return `<div class="tg-rowx ${esc(tr.state || "")}" data-cat="${esc(r.cat)}" role="button" tabindex="0" aria-expanded="false">
         <span class="tg-cat ${catTone(r.cat)}">${esc(r.cat)}</span>
-        <span class="tg-cname">${esc(r.concept)}${r.src === "em" ? '<i style="font-style:normal;font-size:11px;color:#7c8ba1;margin-left:4px">东财</i>' : ""}</span>
+        <span class="tg-cname">${esc(r.concept)}${r.src === "em" ? '<i style="font-style:normal;font-size:11px;color:#7c8ba1;margin-left:4px">东财</i>' : r.src === "self" ? '<i style="font-style:normal;font-size:11px;color:#7c8ba1;margin-left:4px">自算</i>' : ""}</span>
         <b class="tg-rowx-chg num ${r.chg == null ? "" : cls(r.chg)}">${r.chg == null ? "—" : fmtPct(r.chg)}</b>
         <span class="tg-meta">昨 ${r.y_count}只·${r.y_max}板</span>
         <span class="tg-meta now">${nowTxt}</span>
@@ -749,7 +749,7 @@ function renderThemeRow(panel) {
     const tr = track.get(r.cat) || {};
     return `<div class="tg-rowx newcat" data-cat="${esc(r.cat)}" role="button" tabindex="0" aria-expanded="false">
         <span class="tg-cat ${catTone(r.cat)}">${esc(r.cat)}</span>
-        <span class="tg-cname">${esc(r.concept || "")}</span>
+        <span class="tg-cname">${esc(r.concept || "")}${r.src === "self" ? '<i style="font-style:normal;font-size:11px;color:#7c8ba1;margin-left:4px">自算</i>' : ""}</span>
         <b class="tg-rowx-chg num ${cls(r.chg)}">${r.chg == null ? "—" : fmtPct(r.chg)}</b>
         <span class="tg-meta">今 ${r.t_count}只·${r.t_max}板</span>
         <span class="tg-badge-new">新板块</span>
@@ -758,8 +758,8 @@ function renderThemeRow(panel) {
       <div class="tg-detail" hidden></div>`;
   }).join("");
   const chgNote = panel.live_chg_at
-    ? `概念板块涨跌幅：东财板块指数实时 ${esc(panel.live_chg_at)}`
-    : `概念板块涨跌幅：同花顺优先，缺项用东财板块指数补齐（${esc(panel.asof || "")} 收盘）`;
+    ? `概念板块涨跌幅：东财板块指数实时 ${esc(panel.live_chg_at)} ·「自算」=当日该题材涨停股等权`
+    : `概念板块涨跌幅：同花顺优先，缺项用东财板块指数补齐（${esc(panel.asof || "")} 收盘）·「自算」=当日该题材涨停股等权`;
   el.innerHTML = `<div class="tg-list">${items}${extra ? `<div class="tg-newsec"><span class="tg-lab">今日新增板块</span><span class="tg-newhint">昨日没有的板块，今日出现首板</span></div>${extra}` : ""}</div>
     <div class="tg-foot">昨日 ${esc(panel.prev || "")} 涨停题材 ${rows.length} 条 · ${chgNote} · 家数/封板/个股价随交易所同步 · 点任意一行在其下方展开涨停明细</div>`;
 
