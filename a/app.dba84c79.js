@@ -2001,9 +2001,21 @@ function syncPager() {
   $("btnNext").disabled = i < 0 || i >= asc.length - 1;
 }
 
+// 吸顶区（日期栏 + 页签）实测高度 → 写入 --stickh，锚点跳转的 scroll-margin-top 与滚动侦测都用它
+function stickH() {
+  const el = $("stickytop");
+  return el ? Math.round(el.getBoundingClientRect().height) : 0;
+}
+function syncStickH() {
+  const h = stickH();
+  if (h) document.documentElement.style.setProperty("--stickh", h + "px");
+}
+
 function initScrollSpy() {
   const links = [...document.querySelectorAll("#timeline a")];
   const secs = ["pre", "intra", "post"].map((id) => $(id));
+  syncStickH();
+  const topOff = (stickH() || 90) + 14;
   const io = new IntersectionObserver(
     (entries) => {
       entries.forEach((e) => {
@@ -2012,10 +2024,11 @@ function initScrollSpy() {
         }
       });
     },
-    { rootMargin: "-72px 0px -60% 0px", threshold: 0 }
+    { rootMargin: `-${topOff}px 0px -60% 0px`, threshold: 0 }
   );
   secs.forEach((s) => s && io.observe(s));
   links.forEach((l) => l.addEventListener("click", () => links.forEach((x) => x.classList.remove("on"))));
+  addEventListener("resize", syncStickH);
 }
 
 async function init() {
