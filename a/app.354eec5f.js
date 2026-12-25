@@ -1897,6 +1897,8 @@ function briefOnlyUI(on) {
 function renderBriefToday(s) {
   const el = $("cont");
   if (!el) return;
+  el.onclick = null;
+  el.onkeydown = null;
   const pool = (s.intraday && s.intraday.limit_pool) || [];
   const groups = new Map();
   pool.forEach((x) => {
@@ -1924,7 +1926,8 @@ function renderBriefOnly(s) {
   const st = it.ladder_stats || { count: 0, max_boards: 0, ladder: {}, above2: 0 };
   const pool = it.limit_pool || [];
   const idx = (it.indices || []).map((i) =>
-    `${esc(i.name)} <b class="${cls(i.chg)}">${Number(i.price).toFixed(2)} ${fmtPct(i.chg)}</b>`).join("　") || "— 未补指数收盘";
+    `<span style="display:inline-block;white-space:nowrap;margin:2px 12px 2px 0">${esc(i.name)} <b class="${cls(i.chg)}">${Number(i.price).toFixed(2)} ${fmtPct(i.chg)}</b></span>`).join("")
+    || "— 未补指数收盘";
   const lk = Object.keys(st.ladder || {}).map(Number).sort((a, b) => a - b);
   const ladderTxt = lk.map((k) => `${k}板 ${st.ladder[k]}`).join(" · ") || "—";
   const gm = new Map();
@@ -1978,6 +1981,9 @@ function renderAll(s) {
     strip.hidden = false;
     strip.textContent = "📌 历史盘后补档：只含同花顺涨停简图数据（涨停池、连板、题材、指数收盘）；盘前、盘中分时、涨跌家数、成交额、封板率、炸板与异动未补。";
     renderBriefOnly(s);
+    $("foot").innerHTML = `数据源：${esc(s.source)} · 生成于 ${esc(s.as_of)}${OFFLINE ? " · 离线单文件" : ""}<br>
+      口径：历史盘后补档只含同花顺 A 股涨停复盘简图公开的涨停池、连板数、题材与指数收盘；涨停池「未封」与「涨停原因」取自简图，未披露首次封板时间。<br>
+      该日不含盘前消息、盘中分时、全市场涨跌家数、成交额、封板率、炸板与异动，不做强弱定性，不构成投资建议。`;
     return;
   }
 
