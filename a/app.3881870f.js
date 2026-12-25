@@ -668,7 +668,7 @@ function tgDetailHTML(cat) {
         <span class="bd${x.boards >= 2 ? " hi" : ""}">${x.boards}板</span>
         ${x.carry ? `<span class="ft carry" title="昨日该题材的票，今天仍涨停，但盘中按另一条涨停原因归入其他题材">承接</span>` : ""}
         ${isNewFirst(x) ? `<span class="ft nf" title="昨日该板块没有，今天是新冒出的首板">新首板</span>` : ""}
-        <span class="ft${ftCls}"${ft ? ` title="封板类型：${esc(q.ths_type)}"` : ""}>${esc(ft || "未取到")}</span>
+        ${ft ? `<span class="ft${ftCls}" title="封板类型：${esc(q.ths_type || ft)}">${esc(ft)}</span>` : ""}
         <span class="tm num">${esc(tm)}</span>
         <span class="rs"${q.brief_reason ? ` title="来源：涨停简图 ${esc(q.brief_src || "")}"` : ""}>${esc(q.brief_reason || q.ths_reason || q.reason || q.l2 || "涨停原因未取到")}</span>
         ${win}
@@ -1131,12 +1131,12 @@ function renderPlanCmp(prevJ, curJ, prevDate) {
 function renderPool(s) {
   const st = s.intraday.ladder_stats;
   const pool = s.intraday.limit_pool || [];
-  const pooled = pool.some((x) => x.ths_group);
+  const pooled = pool.some((x) => x.ths_group || x.brief_group);
   const cnt = {};
-  pool.forEach((x) => { const k = x.ths_group || x.cat || "未披露"; cnt[k] = (cnt[k] || 0) + 1; });
+  pool.forEach((x) => { const k = x.ths_group || x.brief_group || x.cat || "未披露"; cnt[k] = (cnt[k] || 0) + 1; });
   const dist = pooled ? Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ") : "";
   $("poolHint").textContent = `${st.count} 只 · 最高 ${st.max_boards} 板 · ${s.intraday.as_of || ""}`
-    + (dist ? `　题材分布（同花顺复盘）：${dist}` : "");
+    + (dist ? `　题材分布（${s.brief_only ? "简图" : "同花顺复盘"}）：${dist}` : "");
   const filters = [[0, `全部 ${st.count}`], [2, "2板以上"], [3, "3板以上"]];
   $("poolFilters").innerHTML = filters
     .map(([v, t]) => `<button data-f="${v}" class="${state.filter === v ? "on" : ""}">${t}</button>`)
@@ -1865,15 +1865,100 @@ function showErr(e) {
   console.error(e);
 }
 
+/* 历史盘后补档：只有涨停简图数据（10-08~10-29），没有盘前/盘中/分时。
+   切到这类日期时隐藏 01/02 段，盘后只展示简图口径能给出的内容。 */
+let BRIEF_TITLES = null;
+function briefOnlyUI(on) {
+  if (!document.getElementById("briefOnlyStyle")) {
+    const st = document.createElement("style");
+    st.id = "briefOnlyStyle";
+    st.textContent = "body.brief-only #pre,body.brief-only #intra{display:none!important}" +
+      "body.brief-only #timeline a[data-sec='pre'],body.brief-only #timeline a[data-sec='intra']{display:none!important}";
+    document.head.appendChild(st);
+  }
+  document.body.classList.toggle("brief-only", on);
+  const specs = [
+    [$("recap"), '盘后摘要 <span class="hint">仅含涨停简图 · 指数为收盘涨跌</span>'],
+    [$("poolFilters"), '涨停池明细 <span class="hint">板数 / 末封 / 涨停原因取自同花顺涨停简图</span>'],
+    [$("cont"), '涨停题材跟踪 <span class="hint">基于相邻交易日简图题材对比</span>'],
+  ];
+  if (!BRIEF_TITLES) {
+    BRIEF_TITLES = specs.map(([el, briefHtml]) => {
+      const card = el && el.closest ? el.closest(".card") : null;
+      const h = card ? card.querySelector("h3") : null;
+      return h ? { h, orig: h.innerHTML, brief: briefHtml } : null;
+    }).filter(Boolean);
+  }
+  BRIEF_TITLES.forEach((x) => { x.h.innerHTML = on ? x.brief : x.orig; });
+  const gcard = $("rgCards") && $("rgCards").closest ? $("rgCards").closest(".card") : null;
+  if (gcard) gcard.style.display = on ? "none" : "";
+}
+
+function renderBriefToday(s) {
+  const el = $("cont");
+  if (!el) return;
+  const pool = (s.intraday && s.intraday.limit_pool) || [];
+  const groups = new Map();
+  pool.forEach((x) => {
+    const k = x.brief_group || x.cat || "其他";
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(x);
+  });
+  const rows = [...groups.entries()]
+    .sort((a, b) => b[1].length - a[1].length)
+    .map(([k, xs]) => {
+      const mx = Math.max(...xs.map((x) => x.boards || 1));
+      const names = xs.slice().sort((a, b) => (b.boards || 1) - (a.boards || 1)).slice(0, 5).map((x) => esc(x.name)).join("、")
+        + (xs.length > 5 ? " 等" : "");
+      return `<div class="zt-lrow" style="cursor:default"><span class="zt-cat">${esc(k)}</span>
+        <span class="zt-num">今 <b class="num">${xs.length}</b>只·${mx}板</span>
+        <span style="margin-left:auto;color:#8796ad;font-size:12px">${names}</span></div>`;
+    }).join("");
+  el.innerHTML = `<div class="zt-top"><b class="num">${groups.size}</b>
+      <span>个涨停题材 · 首个补档日没有前一日涨停池，不做昨日→今日跟踪</span><em>${esc(s.date)}</em></div>
+    <div class="zt-list">${rows}</div>`;
+}
+
+function renderBriefOnly(s) {
+  const it = s.intraday || {};
+  const st = it.ladder_stats || { count: 0, max_boards: 0, ladder: {}, above2: 0 };
+  const pool = it.limit_pool || [];
+  const idx = (it.indices || []).map((i) =>
+    `${esc(i.name)} <b class="${cls(i.chg)}">${Number(i.price).toFixed(2)} ${fmtPct(i.chg)}</b>`).join("　") || "— 未补指数收盘";
+  const lk = Object.keys(st.ladder || {}).map(Number).sort((a, b) => a - b);
+  const ladderTxt = lk.map((k) => `${k}板 ${st.ladder[k]}`).join(" · ") || "—";
+  const gm = new Map();
+  pool.forEach((x) => { const k = x.brief_group || x.cat || "未分类"; gm.set(k, (gm.get(k) || 0) + 1); });
+  const groupTxt = [...gm.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}`).join(" · ") || "—";
+  const rows = [
+    ["指数收盘", idx],
+    ["涨停家数", `<b>${st.count}</b> 家`],
+    ["最高板", `<b class="up-t">${st.max_boards}</b> 板`],
+    ["连板分布", ladderTxt],
+    ["涨停题材", groupTxt],
+    ["数据口径", "同花顺 A 股涨停复盘简图 · 盘后补档"],
+  ];
+  $("recap").innerHTML = rows.map(([k, v]) => `<div class="rc"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+  $("recapVerdict").innerHTML = "<b>说明：</b>历史盘后补档只有涨停简图数据，不含涨跌家数、成交额、封板率、炸板等行情指标，不做强弱定性。";
+  renderPool(s);
+  if (it.zt_track) renderZtTrack(it.zt_track);
+  else renderBriefToday(s);
+}
+
 function renderAll(s) {
   state.snap = s;
+  const isBrief = !!s.brief_only;
+  briefOnlyUI(isBrief);
   const isPre = s.phase === "premarket";
   const d = new Date(s.date);
   const wd = ["日", "一", "二", "三", "四", "五", "六"][d.getDay()];
   $("dateLabel").textContent = `${s.date} 周${wd}`;
 
   const badge = $("phaseBadge");
-  if (isPre) {
+  if (isBrief) {
+    badge.textContent = "盘后补档";
+    badge.className = "badge closed";
+  } else if (isPre) {
     badge.textContent = "盘前 · 未开盘";
     badge.className = "badge pre";
   } else if (s.postmarket && s.postmarket.status === "pending") {
@@ -1882,6 +1967,18 @@ function renderAll(s) {
   } else {
     badge.textContent = "已收盘";
     badge.className = "badge closed";
+  }
+
+  if (isBrief) {
+    clearPendingPhase();
+    $("preMeta").textContent = "历史盘后补档 · 无盘前数据";
+    $("intraMeta").textContent = "历史盘后补档 · 无盘中分时";
+    $("postMeta").textContent = `盘后补档：${s.date}`;
+    const strip = $("postNotice");
+    strip.hidden = false;
+    strip.textContent = "📌 历史盘后补档：只含同花顺涨停简图数据（涨停池、连板、题材、指数收盘）；盘前、盘中分时、涨跌家数、成交额、封板率、炸板与异动未补。";
+    renderBriefOnly(s);
+    return;
   }
 
   const usClosed = usClosedInfo(s.date);
