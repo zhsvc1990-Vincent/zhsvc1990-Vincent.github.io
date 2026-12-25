@@ -1220,8 +1220,10 @@ function ldDelta(sec) {
 let LDX = null;
 
 function ldMd(d) { return ldDate(d).md; }
-function ldClockMin(t) {                      // "HH:MM(:SS)" → 当日分钟数
-  const p = String(t || "").split(":").map(Number);
+function ldClockMin(t) {                      // "HH:MM(:SS)" → 当日分钟数；空字符串返回 NaN（补档日没有首封时间）
+  const raw = String(t || "").trim();
+  if (!raw) return NaN;
+  const p = raw.split(":").map(Number);
   if (!p.length || isNaN(p[0])) return NaN;
   return p[0] * 60 + (p[1] || 0) + (p[2] || 0) / 60;
 }
@@ -1393,7 +1395,7 @@ function ldCenterCol(i, smooth) {
   const gut = parseFloat(cs.getPropertyValue("--gut")) || 0;
   const cw = hit.offsetWidth || 0;
   const view = Math.max(1, sc.clientWidth - lab - gut);
-  const target = hit.offsetLeft + cw / 2 - (lab + gut) - view / 2;
+  const target = hit.offsetLeft + cw / 2 - view / 2;
   const max = Math.max(0, sc.scrollWidth - sc.clientWidth);
   const left = Math.max(0, Math.min(max, target));
   if (smooth && sc.scrollTo) sc.scrollTo({ left, behavior: "smooth" });
