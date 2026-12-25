@@ -1418,9 +1418,11 @@ function ldSelectDay(i) {
   ldRenderDetail(i);
 }
 
-function ldWaterNote(x) {
+function ldWaterNote(x, hasIntraday) {
   const g = LD_G[x.g] || LD_G.none;
-  if (!x.ft) return "这一天是盘后补档，没有披露首次封板时间与分时数据，只看板数、板块热度与排名，不做带动性评级。";
+  if (!x.ft) return hasIntraday
+    ? "这一天是盘后补档，没有披露首次封板时间，带动性不评级；分时走势已按 5 分钟收盘补档（5 分钟粒度，非逐笔）。"
+    : "这一天是盘后补档，没有披露首次封板时间与分时数据，只看板数、板块热度与排名，不做带动性评级。";
   if (x.ms) return "它归在杂项桶（不是具体板块），排名与带动性不参与评比；这里只把同桶里随后封板的个股按时间排开。";
   if (x.g === "sole" || x.tc <= 1) return `${esc(x.ft)} 封板，该板块当日只有它 1 只涨停（独苗），没有可比对象。`;
   const a = [];
@@ -1539,7 +1541,8 @@ function ldRelayRows(x, st, data) {
   const peers = ldPeers(x, st.code || "");
   const stocks = (data && data.stocks) || {};
   const mainT = ldClockMin(x.ft);
-  const rows = [];
+  const noFt = isNaN(mainT);
+  const items = [];
   let skip = 0;
   peers.forEach((p) => {
     const ip = stocks[p.code];
@@ -1568,7 +1571,11 @@ function ldRelayRows(x, st, data) {
     let top = "", sub = "";
     if (p.self) {
       top = `<b class="gold">${esc(x.ty || "封板")}</b>`;
-      sub = String(x.ft || "").slice(0, 5);
+      sub = noFt ? "补档" : String(x.ft || "").slice(0, 5);
+    } else if (noFt) {
+      // 盘后补档日没有首封时间，不编造「早/晚多少分」，只按 5 分钟首次触板先后排列
+      top = `<b>同板块</b>`;
+      sub = "";
     } else {
       const sec = Math.round((p.t - mainT) * 60);
       // sec = 跟风股首封 - 主股首封：>0 晚于主股（+2秒/+5分）；<0 比主股还早（早5分）；=0 同步
@@ -1577,7 +1584,9 @@ function ldRelayRows(x, st, data) {
     }
     const bdN = p.rec && p.rec.b ? Number(p.rec.b) : 0;
     const bd = bdN ? `<i class="ldr-bd${bdN >= 2 ? " hot" : ""}">${bdN}板</i>` : "";
-    rows.push(`<div class="ldr-row${p.self ? " self" : ""}">
+    items.push({
+      sealIdx, self: !!p.self,
+      html: `<div class="ldr-row${p.self ? " self" : ""}">
         <div class="nm"><span class="nm-t">${esc(p.name)}</span>${bd}</div>
         <div class="tl">
           <svg class="ldr-svg" viewBox="0 0 242 20" preserveAspectRatio="none" aria-hidden="true">
@@ -1587,9 +1596,12 @@ function ldRelayRows(x, st, data) {
           <i class="ldr-dot" style="left:${left}%"></i>
         </div>
         <div class="rt">${top}<span>${esc(sub)}</span></div>
-      </div>`);
+      </div>`,
+    });
   });
-  return { rows, skip };
+  // 补档日无首封时间：按 5 分钟收盘首次触板的先后排（主股优先），不声称是真实首封顺序
+  if (noFt) items.sort((a, b) => a.sealIdx - b.sealIdx || (a.self ? -1 : b.self ? 1 : 0));
+  return { rows: items.map((it) => it.html), skip };
 }
 
 function ldDayChips(x) {
@@ -1613,25 +1625,32 @@ function ldDayChips(x) {
 function ldRelayHTML(x, st, data, canFall) {
   const dd = ldDate(x.d);
   const { rows, skip } = ldRelayRows(x, st, data);
-  // 历史日（新浪 5 分钟收盘补档）文件里带 res:"5m"，文案随粒度切换
+  const hasFt = !!x.ft && !isNaN(ldClockMin(x.ft));
+  // 历史日（新浪/Baostock 5 分钟收盘补档）文件里带 res:"5m"，文案随粒度切换
   const is5m = !!(data && data.res === "5m");
   const unit = is5m ? "5 分钟" : "1 分钟";
   const gran = is5m ? " · 历史日按 5 分钟收盘补档" : "";
+  const order = hasFt ? "按首封先后" : "按 5 分钟首次触板先后（补档日无首封时间）";
   let ticks = "";
   LDR_TICKS.forEach(([i, lab, cls]) => {
     ticks += `<span class="ldr-tk ${cls}" style="left:${(i / 241 * 100).toFixed(2)}%">${lab}</span>`;
   });
-  const cnt = `<div class="ldw-cnt"><span>封板后同板块跟风</span><b>5分内 <em>${x.f5 || 0}</em></b><b>15分内 <em>${x.f15 || 0}</em></b><b>30分内 <em>${x.f30 || 0}</em></b><b>当日合计 <em>${x.fa || 0}</em>${x.tc ? `（板块共 ${x.tc} 只）` : ""}</b></div>`;
+  const cnt = hasFt
+    ? `<div class="ldw-cnt"><span>封板后同板块跟风</span><b>5分内 <em>${x.f5 || 0}</em></b><b>15分内 <em>${x.f15 || 0}</em></b><b>30分内 <em>${x.f30 || 0}</em></b><b>当日合计 <em>${x.fa || 0}</em>${x.tc ? `（板块共 ${x.tc} 只）` : ""}</b></div>`
+    : `<div class="ldw-cnt"><span>盘后补档：无首封时间，不统计 5/15/30 分跟风家数</span><b>板块共 <em>${x.tc || 0}</em> 只</b></div>`;
   const tg = canFall ? `<button type="button" class="ldr-tg" onclick="ldSwitchView()">看封板瀑布</button>` : "";
+  const foot = hasFt
+    ? `每行是它自己当天的 ${unit}走势：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；行越靠下＝跟得越慢。`
+    : `每行是它自己当天的 ${unit}走势：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；补档日按 5 分钟收盘首次触板先后排列，不代表真实首封顺序。`;
   return `<div class="ldw ldr">
       <div class="ldw-hd"><span class="ldw-ttl">${dd.md} <em>${dd.wd}</em></span>${ldDayChips(x)}${tg}</div>
-      <div class="ldr-cap">当日分时接力 · 按首封先后（每行＝该股当天 ${unit}涨幅，顶到行顶＝涨停${gran}）<span class="ldr-k"><i class="k-on"></i>封在涨停</span><span class="ldr-k"><i class="k-off"></i>还在爬</span></div>
+      <div class="ldr-cap">当日分时接力 · ${order}（每行＝该股当天 ${unit}涨幅，顶到行顶＝涨停${gran}）<span class="ldr-k"><i class="k-on"></i>封在涨停</span><span class="ldr-k"><i class="k-off"></i>还在爬</span></div>
       <div class="ldr-chart">
         <div class="ldr-rows">${rows.join("")}</div>
         <div class="ldr-ax"><div class="nm"></div><div class="ax">${ticks}</div><div class="rt"></div></div>
       </div>
       ${cnt}
-      <div class="ldw-note">${ldWaterNote(x)}<br>每行是它自己当天的 ${unit}走势：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；行越靠下＝跟得越慢。${skip ? `（另有 ${skip} 只没有分时数据，未画出）` : ""}</div>
+      <div class="ldw-note">${ldWaterNote(x, true)}<br>${foot}${skip ? `（另有 ${skip} 只没有分时数据，未画出）` : ""}</div>
       ${x.rs ? `<div class="ldw-rs">涨停原因：${esc(x.rs)}</div>` : ""}
     </div>`;
 }
@@ -1642,8 +1661,7 @@ async function ldRenderDetail(i) {
   const x = LDX.byD[LDX.win[i]];
   if (!x) return;
   const seq = ++LD_RSEQ;
-  const canRelay = !x.ms && !!x.ft && !isNaN(ldClockMin(x.ft)) && !!LEDGER;
-  if (!canRelay) { LDX.relay = false; det.innerHTML = ldWaterfallHTML(x, LDX); return; }
+  if (x.ms || !LEDGER) { LDX.relay = false; det.innerHTML = ldWaterfallHTML(x, LDX); return; }
   if (LDX.view === "fall" && LDX.relay) { det.innerHTML = ldWaterfallHTML(x, LDX); return; }
   const cached = LD_INTRADAY[x.d] || (window.__INTRADAY__ && window.__INTRADAY__[x.d]);
   if (!cached) det.innerHTML = `<div class="ld-loading">正在加载 ${ldMd(x.d)} 当日分时…</div>`;
@@ -1654,7 +1672,8 @@ async function ldRenderDetail(i) {
   if (!selfArr || selfArr.length < 60) { LDX.relay = false; det.innerHTML = ldWaterfallHTML(x, LDX); return; }
   LDX.relay = true;
   if (LDX.view === "fall") { det.innerHTML = ldWaterfallHTML(x, LDX); return; }
-  det.innerHTML = ldRelayHTML(x, LDX, data, true);
+  const hasFt = !!x.ft && !isNaN(ldClockMin(x.ft));
+  det.innerHTML = ldRelayHTML(x, LDX, data, hasFt);
 }
 
 function ldSwitchView() {
