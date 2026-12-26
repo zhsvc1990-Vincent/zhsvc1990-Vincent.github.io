@@ -1292,7 +1292,8 @@ function ldLadderRender(s, dates, code6) {
       <span>强带动 <b class="${strongN ? "up-t" : ""}">${strongN}</b> 次</span>
       <span>板块首封 <b>${firstN}</b> 次</span>
     </div>
-    <div class="ldx-sub">${rangeTxt ? rangeTxt + "　·　" : ""}曾归板块：${catTxt || "—"}　·　左右滑动看更早 / 更晚，点柱子看当天详情</div>`;
+    <div class="ldx-sub">${rangeTxt ? rangeTxt + "　·　" : ""}曾归板块：${catTxt || "—"}　·　左右滑动看更早 / 更晚，点柱子看当天详情</div>
+    <div class="ldx-top3" id="ldxTop3"></div>`;
 
   // ② 天梯三轨（固定列宽，横向滚动；涨停日必标日期，另外每 5 个交易日打一个刻度便于定位）
   const bars = [], datesH = [], catsH = [], firstH = [], folkH = [];
@@ -1402,11 +1403,34 @@ function ldCenterCol(i, smooth) {
   else sc.scrollLeft = left;
 }
 
+function ldRenderTop3(x) {
+  const box = $("ldxTop3");
+  if (!box) return;
+  const map = (LEDGER && LEDGER.top3) || window.__TOP3__ || {};
+  const top = (map[x.d] || []).slice(0, 3);
+  if (!top.length) { box.innerHTML = ""; box.style.display = "none"; return; }
+  box.style.display = "";
+  const chips = top.map((t) => {
+    const rk = t.rank || 1;
+    const rcl = rk === 1 ? "r1" : (rk <= 3 ? "r2" : "r3");
+    const own = !x.ms && t.name === x.cat;
+    const tie = (t.tie != null) ? t.tie > 1 : top.filter((o) => o.n === t.n).length > 1;
+    const rkTxt = tie ? `并列第${rk}` : `#${rk}`;
+    return `<span class="ldx-t3 ${rcl}${own ? " own" : ""}" title="${esc(t.name)}：涨停 ${t.n} 只${tie ? "（并列）" : ""}${own ? " · 本股所在板块" : ""}">
+        <i class="rk${tie ? " tie" : ""}">${rkTxt}</i><b>${esc(t.name)}</b><em>${t.n}只</em>${own ? `<u>本股</u>` : ""}
+      </span>`;
+  }).join("");
+  box.innerHTML = `<div class="hd"><span class="d">${ldMd(x.d)}</span><span class="t">涨停家数前三板块</span></div>
+    <div class="chips">${chips}</div>
+    <div class="note">按简图题材家数 · 剔除其他概念/公告 · 点柱子切换</div>`;
+}
+
 function ldSelectDay(i) {
   if (!LDX) return;
   const x = LDX.byD[LDX.win[i]];
   if (!x) return;
   LDX.sel = i;
+  ldRenderTop3(x);
   LDX.view = "relay";            // 默认：分时接力；没有分时文件的日子在 ldRenderDetail 里自动回退封板瀑布
   LDX.relay = false;
   const body = $("stkBody"); if (!body) return;
