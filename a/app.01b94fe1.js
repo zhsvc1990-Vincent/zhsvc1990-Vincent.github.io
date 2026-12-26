@@ -1295,25 +1295,35 @@ function ldLadderRender(s, dates, code6) {
     <div class="ldx-sub">${rangeTxt ? rangeTxt + "　·　" : ""}曾归板块：${catTxt || "—"}　·　左右滑动看更早 / 更晚，点柱子看当天详情</div>
     <div class="ldx-top3" id="ldxTop3"></div>`;
 
-  // ② 天梯三轨（固定列宽，横向滚动；涨停日必标日期，另外每 5 个交易日打一个刻度便于定位）
-  const bars = [], datesH = [], catsH = [], firstH = [], folkH = [];
+  // ② 天梯三轨（加宽列宽，横向滚动；时间轴每日都标日期，列上方对应列出当日前三板块）
+  const top3Map = (LEDGER && LEDGER.top3) || window.__TOP3__ || {};
+  const bars = [], datesH = [], catsH = [], firstH = [], folkH = [], top3H = [];
   win.forEach((d, i) => {
     const x = byD[d];
-    const tick = !!x || i === 0 || i === win.length - 1 || i % 5 === 0;
     if (!x) {
       bars.push(`<div class="c"><div class="bwrap"><i class="ldx-zdot"></i></div></div>`);
-      datesH.push(`<div class="c">${tick ? `<span class="ldx-dt">${d.slice(5)}</span>` : ""}</div>`);
+      datesH.push(`<div class="c"><span class="ldx-dt">${d.slice(5)}</span></div>`);
       catsH.push(`<div class="c"><span class="ldx-none">·</span></div>`);
       firstH.push(`<div class="c"><span class="ldx-none">·</span></div>`);
       folkH.push(`<div class="c"><span class="ldx-none">·</span></div>`);
-      return;
+    } else {
+      const crown = x.bt ? `<i class="ldx-crown" title="当日全市场最高板">★</i>` : "";
+      bars.push(`<div class="c"><div class="bwrap"><div class="ldx-bar" style="height:calc(var(--bh) * ${x.b})">${crown}<span class="ldx-bv">${x.b}</span></div></div></div>`);
+      datesH.push(`<div class="c"><span class="ldx-dt hi">${d.slice(5)}</span></div>`);
+      catsH.push(`<div class="c">${ldRankCell(x)}</div>`);
+      firstH.push(`<div class="c">${ldFirstCell(x)}</div>`);
+      folkH.push(`<div class="c">${ldFolkCell(x)}</div>`);
     }
-    const crown = x.bt ? `<i class="ldx-crown" title="当日全市场最高板">★</i>` : "";
-    bars.push(`<div class="c"><div class="bwrap"><div class="ldx-bar" style="height:calc(var(--bh) * ${x.b})">${crown}<span class="ldx-bv">${x.b}</span></div></div></div>`);
-    datesH.push(`<div class="c"><span class="ldx-dt hi">${d.slice(5)}</span></div>`);
-    catsH.push(`<div class="c">${ldRankCell(x)}</div>`);
-    firstH.push(`<div class="c">${ldFirstCell(x)}</div>`);
-    folkH.push(`<div class="c">${ldFolkCell(x)}</div>`);
+    const tp = (top3Map[d] || []).slice(0, 3);
+    const lines = tp.map((t) => {
+      const rk = t.rank || 1;
+      const rcls = rk === 1 ? "r1" : (rk <= 3 ? "r2" : "r3");
+      const own = !!x && !x.ms && t.name === x.cat;
+      const tie = (t.tie != null) ? t.tie > 1 : tp.filter((o) => o.n === t.n).length > 1;
+      const tip = `${t.name}：涨停 ${t.n} 只 · ${tie ? `并列第${rk}` : `第${rk}`}${own ? " · 本股所在板块" : ""}`;
+      return `<div class="lt ${rcls}${own ? " own" : ""}" title="${esc(tip)}"><i></i><span>${esc(t.name)}</span></div>`;
+    }).join("");
+    top3H.push(`<div class="c">${lines}</div>`);
   });
 
   const gl = [];
@@ -1336,6 +1346,10 @@ function ldLadderRender(s, dates, code6) {
     <div class="ldx-cal" style="--n:${win.length}">
       <div class="ldx-scroll" id="ldxScroll" aria-label="连板天梯，可左右滑动查看更早或更晚的交易日">
         <div class="ldx-rows">
+          <div class="ldx-row ldx-toprow">
+            <div class="ldx-lab"><span class="l-full">每日前三<em>与日期对齐</em></span><span class="l-solo">前三</span></div>
+            <div class="ldx-cols">${top3H.join("")}</div>
+          </div>
           <div class="ldx-row ldx-bars">
             <div class="ldx-lab"><span class="l-full">板数</span><span class="l-solo">板数</span></div>
             <div class="ldx-cols ldx-plot" style="height:calc(var(--bh) * ${maxB} + 26px)">${gl.join("")}${bars.join("")}</div>
@@ -1384,21 +1398,20 @@ function ldPickSel(anchor) {
   return LDX.win.indexOf(pick);
 }
 
-// 把选中列滚到可见区中间（左侧留出固定的行标签栏）
+// 把选中列滚到可见区（桌面居中；手机选中列靠左，右侧露出后续交易日）
 function ldCenterCol(i, smooth) {
   const sc = $("ldxScroll");
   if (!sc || !LDX || i < 0) return;
-  const hit = sc.querySelector(`.ldx-hit[data-i="${i}"]`);
-  if (!hit) return;
   const cal = sc.closest ? sc.closest(".ldx-cal") : null;
   const cs = getComputedStyle(cal || sc);
   const lab = parseFloat(cs.getPropertyValue("--lab")) || 0;
   const gut = parseFloat(cs.getPropertyValue("--gut")) || 0;
-  const cw = hit.offsetWidth || 0;
-  const view = Math.max(1, sc.clientWidth - lab - gut);
-  const target = hit.offsetLeft + cw / 2 - view / 2;
+  const cw = parseFloat(cs.getPropertyValue("--cw")) || 0;
+  if (!cw) return;
   const max = Math.max(0, sc.scrollWidth - sc.clientWidth);
-  const left = Math.max(0, Math.min(max, target));
+  const center = lab + (sc.clientWidth - lab) / 2;
+  const raw = window.innerWidth <= 600 ? i * cw : lab + gut + i * cw + cw / 2 - center;
+  const left = Math.max(0, Math.min(max, raw));
   if (smooth && sc.scrollTo) sc.scrollTo({ left, behavior: "smooth" });
   else sc.scrollLeft = left;
 }
@@ -1438,6 +1451,10 @@ function ldSelectDay(i) {
     const on = +b.dataset.i === i;
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  body.querySelectorAll(".ldx-dates .c").forEach((c, k) => {
+    const dt = c.querySelector(".ldx-dt");
+    if (dt) dt.classList.toggle("cur", k === i);
   });
   ldRenderDetail(i);
 }
