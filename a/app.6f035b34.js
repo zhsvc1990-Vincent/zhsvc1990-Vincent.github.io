@@ -1531,12 +1531,18 @@ function ldResetToStock() {
 
 function ldWaterNote(x, hasIntraday, has60) {
   const g = LD_G[x.g] || LD_G.none;
+  const gran = has60 ? "多数为 5 分钟粒度，个别北交所股票为 60 分钟粒度" : "5 分钟粒度";
+  if (x.ms) {
+    if (!x.ft) return hasIntraday
+      ? `这一天是盘后补档，没有披露首次封板时间；它归在杂项桶（不是具体板块），不做板块联动与带动性评级。分时走势已按收盘价补档（${gran}，非逐笔），下方同桶个股仅按分时首次触板先后排列，不代表板块联动。`
+      : "这一天是盘后补档，没有披露首次封板时间与分时数据；它归在杂项桶（不是具体板块），只看板数、板块热度与排名，不做联动与带动性评级。";
+    return "它归在杂项桶（不是具体板块），排名、板块联动与带动性均不参与评比；同桶个股仅按时间先后排开，不代表板块联动。";
+  }
   if (!x.ft) return hasIntraday
     ? (has60
       ? "这一天是盘后补档，没有披露首次封板时间，带动性不评级；分时走势已按收盘价补档（多数为 5 分钟粒度，个别北交所股票为 60 分钟粒度，非逐笔）。"
       : "这一天是盘后补档，没有披露首次封板时间，带动性不评级；分时走势已按 5 分钟收盘补档（5 分钟粒度，非逐笔）。")
     : "这一天是盘后补档，没有披露首次封板时间与分时数据，只看板数、板块热度与排名，不做带动性评级。";
-  if (x.ms) return "它归在杂项桶（不是具体板块），排名与带动性不参与评比；这里只把同桶里随后封板的个股按时间排开。";
   if (x.g === "sole" || x.tc <= 1) return `${esc(x.ft)} 封板，该板块当日只有它 1 只涨停（独苗），没有可比对象。`;
   const a = [];
   if (x.fr === 1) a.push(`${esc(x.ft)} 它是板块内第 1 个封板`);
@@ -1606,7 +1612,7 @@ function ldWaterfallHTML(x, st) {
   const cnt = hasT ? `<div class="ldw-cnt"><span>${x.ms ? "同杂项桶随后封板" : "封板后同板块跟风"}</span><b>5分内 <em>${x.f5 || 0}</em></b><b>15分内 <em>${x.f15 || 0}</em></b><b>30分内 <em>${x.f30 || 0}</em></b><b>当日合计 <em>${x.fa || 0}</em>${x.ms ? "" : (x.tc ? `（板块共 ${x.tc} 只）` : "")}</b></div>` : "";
 
   return `<div class="ldw">
-      <div class="ldw-hd"><span class="ldw-ttl">${dd.md} <em>${dd.wd}</em></span>${chips}${(st && st.relay && !x.ms) ? `<button type="button" class="ldr-tg" onclick="ldSwitchView()">看分时接力</button>` : ""}</div>
+      <div class="ldw-hd"><span class="ldw-ttl">${dd.md} <em>${dd.wd}</em></span>${chips}${(st && st.relay) ? `<button type="button" class="ldr-tg" onclick="ldSwitchView()">看分时接力</button>` : ""}</div>
       ${chart}
       ${cnt}
       <div class="ldw-note">${ldWaterNote(x)}</div>
@@ -1634,13 +1640,13 @@ function ldIntraday(date) {
 }
 
 function ldPeers(x, code6) {
-  // 同板块当日涨停股（不含杂项桶），按首封时间排 → 主股排第几位＝它在板块内的封板顺序
+  // 同板块当日涨停股（不含杂项桶）；杂项桶只取同桶个股，按首封时间排 → 主股排第几位＝它在板块内的封板顺序
   const out = [];
   const stocks = (LEDGER && LEDGER.stocks) || {};
   for (const c in stocks) {
     const s = stocks[c];
     const d = (s.days || []).find((q) => q.d === x.d);
-    if (!d || d.ms || d.cat !== x.cat) continue;
+    if (!d || d.cat !== x.cat || (!!d.ms) !== (!!x.ms)) continue;
     const t = ldClockMin(d.ft);
     out.push({ code: c, name: s.name || c, rec: d, t: isNaN(t) ? 1e9 : t, self: c === code6 });
   }
@@ -1719,7 +1725,7 @@ function ldRelayRows(x, st, data, board) {
       sub = (noFt ? "补档" : String(x.ft || "").slice(0, 5)) + (coarse ? "·60分" : "");
     } else if (noFt) {
       // 盘后补档日没有首封时间，不编造「早/晚多少分」，只按分时首次触板先后排列
-      top = `<b>同板块</b>`;
+      top = `<b>${x.ms ? "同杂项桶" : "同板块"}</b>`;
       sub = coarse ? "60分" : "";
     } else {
       const sec = Math.round((p.t - mainT) * 60);
@@ -1926,7 +1932,7 @@ async function ldRenderDetail(i) {
   const x = LDX.byD[LDX.win[i]];
   if (!x) return;
   const seq = ++LD_RSEQ;
-  if (x.ms || !LEDGER) { LDX.relay = false; det.innerHTML = ldWaterfallHTML(x, LDX); return; }
+  if (!LEDGER) { LDX.relay = false; det.innerHTML = ldWaterfallHTML(x, LDX); return; }
   if (LDX.view === "fall" && LDX.relay) { det.innerHTML = ldWaterfallHTML(x, LDX); return; }
   const cached = LD_INTRADAY[x.d] || (window.__INTRADAY__ && window.__INTRADAY__[x.d]);
   if (!cached) det.innerHTML = `<div class="ld-loading">正在加载 ${ldMd(x.d)} 当日分时…</div>`;
