@@ -1377,7 +1377,7 @@ function ldLadderRender(s, dates, code6) {
     </div>
     <div class="ldx-detail" id="ldxDetail"></div>`;
 
-  LDX = { name: s.name || "", code: code6 || "", win, byD, wdays, sel: null, view: "relay", relay: false, board: null };
+  LDX = { name: s.name || "", code: code6 || "", win, byD, wdays, sel: null, view: "relay", relay: false, board: null, home: null };
   return { html };
 }
 
@@ -1516,6 +1516,17 @@ function ldCloseBoard() {
   ldRenderTop3({ d: d, ms: false, cat: "" });
   const det = $("ldxDetail");
   if (det) det.innerHTML = `<div class="ldb-hint">${ldMd(d)} 当天 ${esc(LDX.name || LDX.code)} 没有涨停记录；点有柱子的日期查看个股分时，或继续点日期上方的板块标签查看该板块涨停梯队与分时联动。</div>`;
+}
+
+// 点击弹窗左上角股票名：回到打开弹窗时的日期 + 个股分时详情初始状态（图1）
+function ldResetToStock() {
+  if (!LDX) return;
+  const i = (LDX.home != null) ? LDX.home : LDX.sel;
+  if (i == null || !LDX.win[i]) return;
+  ldSelectDay(i);
+  const body = $("stkBody");
+  if (body) body.scrollTop = 0;
+  requestAnimationFrame(() => { if (LDX) ldCenterCol(i, false); });
 }
 
 function ldWaterNote(x, hasIntraday, has60) {
@@ -1971,6 +1982,7 @@ async function openStock(code, name, anchorDate) {
   $("stkBody").innerHTML = view.html;
   $("stkBody").scrollTop = 0;
   const sel = ldPickSel(anchor);
+  LDX.home = sel;
   ldSelectDay(sel);
   requestAnimationFrame(() => { if (LDX) ldCenterCol(sel, false); });
 }
@@ -2465,6 +2477,16 @@ async function init() {
   // 个股连板履历：弹窗开关 + 搜索框 + 点股票名（.stk-link，事件委托，覆盖全页）
   if ($("stkMask")) {
     $("stkClose").addEventListener("click", closeStock);
+    const ttl = document.querySelector(".stk-ttl");
+    if (ttl) {
+      ttl.setAttribute("role", "button");
+      ttl.setAttribute("tabindex", "0");
+      ttl.title = "点击回到打开弹窗时的日期";
+      ttl.addEventListener("click", ldResetToStock);
+      ttl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ldResetToStock(); }
+      });
+    }
     $("stkMask").addEventListener("click", (e) => { if (e.target === $("stkMask")) closeStock(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeStock(); });
   }
