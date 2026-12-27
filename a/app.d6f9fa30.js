@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const OFFLINE = !!window.__OFFLINE__;
-const state = { snap: null, date: null, dates: [], review: null, filter: 0, tags: new Set(), hist: null, douyin: null };
+const state = { snap: null, date: null, dates: [], review: null, filter: 0, poolSort: "boards", tags: new Set(), hist: null, douyin: null };
 
 const TAGS = ["主线清晰", "分歧", "高潮兑现", "缩量", "放量", "高低切", "退潮", "空仓观察"];
 const HIDE_IDX = new Set(["沪深300"]);  // 指数实时只留 5 个，沪深300 不展示
@@ -625,9 +625,9 @@ function renderYestCard(s) {
     : `<div class="lab">今日没有跌幅 ≤-7% 的大面股</div>`;
 }
 
-/* ================= 涨停池 · 封板质量 =================
+/* ================= 涨停池 · 封板质量（并入「涨停池明细」表格，2026-12-27 二次调整） =================
    字段全部来自快照 intraday.limit_pool（同花顺板型 / 首封 + 收盘封单额 / 流通市值 / 换手 / 开板）；
-   缺封单额与流通市值的老日期 / 补档日 → 整卡隐藏。 */
+   缺封单额与流通市值的老日期 / 补档日 → renderPool 自动隐藏这些列（.pool-tbl.no-q）。 */
 function sealQuality(x) {
   const t = x.ths_type || "";
   const ft = String(x.ths_first || x.first_time || "").slice(0, 5);
@@ -641,35 +641,10 @@ function sealQuality(x) {
   return ["换手板", "q3"];
 }
 
-function renderSealCard(s) {
-  const card = $("sealQC");
-  if (!card) return;
-  const pool = (s && s.phase !== "premarket" && s.intraday && s.intraday.limit_pool) || [];
-  const rows = pool
-    .filter((x) => typeof x.seal_amt === "number" && x.seal_amt >= 0 && x.float_cap > 0)
-    .map((x) => ({ x, ratio: ((x.seal_amt || 0) / x.float_cap) * 100, q: sealQuality(x) }))
-    .sort((a, b) => b.ratio - a.ratio);
-  if (!rows.length) { card.hidden = true; return; }
-  card.hidden = false;
-  const cnt = (names) => rows.filter((r) => names.includes(r.q[0])).length;
-  const n1 = cnt(["一字板"]), n2 = cnt(["T字板", "早盘硬板"]), n4 = cnt(["尾盘板", "反复开板"]);
-  $("sealHint").textContent = `${String(s.date || "").slice(5)} 涨停 ${rows.length} 只 · 按封单/流通市值从高到低 · 一字 ${n1} · T字/早盘硬板 ${n2} · 尾盘/反复开板 ${n4}`;
-  $("sealBody").innerHTML = rows.map(({ x, ratio, q }) => {
-    const seal = x.seal_amt ? `${(x.seal_amt / 1e8).toFixed(2)} 亿` : "—";
-    const ft = String(x.ths_first || x.first_time || "").slice(0, 5);
-    const reason = x.ths_reason || x.brief_reason || "";
-    const tt = [reason, x.ths_type ? `板型 ${x.ths_type}` : "", x.ths_time ? `末封 ${x.ths_time}` : ""].filter(Boolean).join("｜");
-    return `<tr>
-      <td><b class="stk-link" data-code="${esc(x.code || "")}" data-name="${esc(x.name || "")}" title="看连板履历 · 板块地位 · 带动性">${esc(x.name)}</b><span class="sq-bd">${x.boards || 1}板</span></td>
-      <td class="l"><span class="sq-q ${q[1]}">${q[0]}</span></td>
-      <td class="num">${esc(ft || "—")}</td>
-      <td class="num sq-seal">${seal}</td>
-      <td><span class="sq-ratio ${ratio >= 2 ? "hi" : ""}">${ratio.toFixed(2)}%</span></td>
-      <td class="num sq-turn">${x.turnover_rate != null ? Number(x.turnover_rate).toFixed(1) + "%" : "—"}</td>
-      <td class="num sq-broke">${x.broke || "—"}</td>
-      <td class="l sq-reason" title="${esc(tt)}"><span class="sq-rs">${esc(reason || "—")}</span></td>
-    </tr>`;
-  }).join("");
+/* 封单/流通（%）：没有封单额或流通市值的返回 null（不拿 0 充数） */
+function sealRatio(x) {
+  return (typeof x.seal_amt === "number" && x.seal_amt >= 0 && x.float_cap > 0)
+    ? (x.seal_amt / x.float_cap) * 100 : null;
 }
 
 /* 短线题材分类配色：盘中概念卡片与盘后延续度卡片共用同一套标签色 */
@@ -1205,20 +1180,47 @@ function renderPool(s) {
   const cnt = {};
   pool.forEach((x) => { const k = x.ths_group || x.brief_group || x.cat || "未披露"; cnt[k] = (cnt[k] || 0) + 1; });
   const dist = pooled ? Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ") : "";
+  // 封板质量列：只有拿到封单额 + 流通市值（收盘快照）才显示；老补档日 / 缺少字段时整组列隐藏（.no-q），表格和原来一样
+  const hasQ = pool.some((x) => sealRatio(x) != null);
+  const poolSort = hasQ && state.poolSort === "ratio" ? "ratio" : "boards";
+  const qcnt = (names) => hasQ ? pool.filter((x) => names.includes(sealQuality(x)[0])).length : 0;
+  const qSummary = hasQ ? `　封板质量：一字 ${qcnt(["一字板"])} · T字/早盘硬板 ${qcnt(["T字板", "早盘硬板"])} · 尾盘/反复开板 ${qcnt(["尾盘板", "反复开板"])}` : "";
   $("poolHint").textContent = `${st.count} 只 · 最高 ${st.max_boards} 板 · ${s.intraday.as_of || ""}`
-    + (dist ? `　题材分布（${s.brief_only ? "简图" : "同花顺复盘"}）：${dist}` : "");
+    + (dist ? `　题材分布（${s.brief_only ? "简图" : "同花顺复盘"}）：${dist}` : "") + qSummary;
+  $("poolTbl").classList.toggle("no-q", !hasQ);
+  const qtip = $("poolQTip");
+  if (qtip) qtip.hidden = !hasQ;
+
   const filters = [[0, `全部 ${st.count}`], [2, "2板以上"], [3, "3板以上"]];
+  const sortBtns = hasQ
+    ? `<span class="pf-sep"></span><span class="pf-lab">排序</span>` +
+      [["boards", "连板序"], ["ratio", "封单/流通↓"]]
+        .map(([v, t]) => `<button data-s="${v}" class="${poolSort === v ? "on" : ""}">${t}</button>`).join("")
+    : "";
   $("poolFilters").innerHTML = filters
     .map(([v, t]) => `<button data-f="${v}" class="${state.filter === v ? "on" : ""}">${t}</button>`)
-    .join("");
-  $("poolFilters").querySelectorAll("button").forEach((b) =>
+    .join("") + sortBtns;
+  $("poolFilters").querySelectorAll("button[data-f]").forEach((b) =>
     b.addEventListener("click", () => {
       state.filter = Number(b.dataset.f);
       renderPool(state.snap);
     })
   );
+  $("poolFilters").querySelectorAll("button[data-s]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.poolSort = b.dataset.s;
+      renderPool(state.snap);
+    })
+  );
 
-  const rows = pool.filter((x) => x.boards >= state.filter);
+  let rows = pool.filter((x) => x.boards >= state.filter);
+  if (poolSort === "ratio") {
+    // 封单/流通 从高到低；缺比值的排最后，保持原相对顺序
+    rows = rows
+      .map((x, i) => ({ x, i, r: sealRatio(x) }))
+      .sort((a, b) => (a.r == null && b.r == null ? a.i - b.i : a.r == null ? 1 : b.r == null ? -1 : b.r - a.r))
+      .map((o) => o.x);
+  }
   $("poolBody").innerHTML = rows.length
     ? rows
         .map((x) => {
@@ -1227,21 +1229,34 @@ function renderPool(s) {
           const reason = ths || x.reason || "";
           const grp = x.brief_group || x.ths_group || "";
           const tag = grp ? `<span class="rg-grp-tag">${esc(grp)}</span>` : "";
+          const first = String(x.ths_first || x.first_time || "").slice(0, 5);
+          const lastRaw = x.ths_time || x.first_time || "";
+          const last = String(lastRaw).slice(0, 5);
           const tip = [reason, x.ths_first ? `首封 ${x.ths_first}` : "", x.ths_time ? `末封 ${x.ths_time}` : "",
             x.ths_type || "", x.broke ? `炸板 ${x.broke} 次` : ""].filter(Boolean).join("｜");
           const cell = reason
             ? tag + `<span class="rc-txt" title="${esc(tip)}">${esc(reason)}</span>`
             : `<span class="rc-none">— 未披露涨停原因</span>`;
-          const t = x.ths_time || x.first_time || "";
-          const tShort = String(t).slice(0, 5);
-          return `<tr><td class="mono" style="color:#6d7a91">${x.code}</td>
+          // —— 封板质量（无数据时这些列被 .no-q 隐藏，单元格内容不显示） ——
+          const q = sealQuality(x);
+          const ratio = sealRatio(x);
+          const sealTxt = typeof x.seal_amt === "number" && x.seal_amt > 0 ? `${(x.seal_amt / 1e8).toFixed(2)} 亿` : "—";
+          const qTip = `封板类型：${q[0]}（同花顺板型 ${x.ths_type || "未披露"}｜首封 ${first || "—"}｜开板 ${x.broke || 0} 次）`;
+          return `<tr>
+            <td class="mono c-code" style="color:#6d7a91">${x.code}</td>
             <td><b class="stk-link" data-code="${esc(x.code)}" data-name="${esc(x.name)}" title="看连板履历 · 板块地位 · 带动性">${esc(x.name)}</b></td>
             <td class="board-pill num">${x.boards}</td>
-            <td class="mono" style="color:#8794ab" title="${esc(t)}">${esc(tShort)}</td>
+            <td class="q-only"><span class="sq-q ${q[1]}" title="${esc(qTip)}">${q[0]}</span></td>
+            <td class="q-only r mono" style="color:#8794ab" title="${esc(first ? "首封 " + first : "")}">${esc(first || "—")}</td>
+            <td class="r mono c-last" style="color:#8794ab" title="${esc(lastRaw)}">${esc(last || "—")}</td>
+            <td class="q-only r num sq-seal">${sealTxt}</td>
+            <td class="q-only r"><span class="sq-ratio ${ratio != null && ratio >= 2 ? "hi" : ""}">${ratio != null ? ratio.toFixed(2) + "%" : "—"}</span></td>
+            <td class="q-only r num q-turn">${x.turnover_rate != null ? Number(x.turnover_rate).toFixed(1) + "%" : "—"}</td>
+            <td class="q-only r num q-broke">${x.broke || "—"}</td>
             <td class="reason-cell">${cell}</td></tr>`;
         })
         .join("")
-    : `<tr><td colspan="7" class="empty">无</td></tr>`;
+    : `<tr><td colspan="11" class="empty">无</td></tr>`;
 }
 
 /* ================= 个股连板履历 · 板块地位 · 带动性 =================
@@ -2249,7 +2264,7 @@ function renderPendingPhase(s) {
   // 看起来像「数据丢失 / 日期串了」。
   ["rgCards", "poolBody"].forEach((id) => {
     const el = $(id);
-    if (el) el.innerHTML = (id === "rgCards") ? `<div class="empty">待收盘后生成</div>` : `<tr><td class="empty" colspan="9">待收盘后生成</td></tr>`;
+    if (el) el.innerHTML = (id === "rgCards") ? `<div class="empty">待收盘后生成</div>` : `<tr><td class="empty" colspan="11">待收盘后生成</td></tr>`;
   });
   ["poolFilters", "cont", "ladder", "thsGroups"].forEach((id) => {
     const el = $(id);
@@ -2260,6 +2275,8 @@ function renderPendingPhase(s) {
   $("idxHint").textContent = "盘前不展示实时指数";
   $("breadthScope").textContent = "尚未开盘";
   $("poolHint").textContent = "待收盘后生成";
+  const qtip = $("poolQTip");
+  if (qtip) qtip.hidden = true;
 }
 
 function showErr(e) {
@@ -2356,9 +2373,8 @@ function renderBriefOnly(s) {
 
 function renderAll(s) {
   state.snap = s;
-  // 赚钱效应 / 封板质量：有数据才显示（盘前、历史补档、盘中快照缺字段时自动隐藏）
+  // 赚钱效应：有数据才显示（盘前、历史补档、盘中快照缺字段时自动隐藏）；封板质量已并入涨停池明细表
   renderYestCard(s);
-  renderSealCard(s);
   const isBrief = !!s.brief_only;
   briefOnlyUI(isBrief);
   const isPre = s.phase === "premarket";
