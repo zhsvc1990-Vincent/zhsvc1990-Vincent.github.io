@@ -1249,7 +1249,7 @@ function renderPool(s) {
             <td class="q-only"><span class="sq-q ${q[1]}" title="${esc(qTip)}">${q[0]}</span></td>
             <td class="q-only r mono" style="color:#8794ab" title="${esc(first ? "首封 " + first : "")}">${esc(first || "—")}</td>
             <td class="r mono c-last" style="color:#8794ab" title="${esc(lastRaw)}">${esc(last || "—")}</td>
-            <td class="q-only r num sq-seal">${sealTxt}</td>
+            <td class="q-only r num sq-seal q-seal">${sealTxt}</td>
             <td class="q-only r"><span class="sq-ratio ${ratio != null && ratio >= 2 ? "hi" : ""}">${ratio != null ? ratio.toFixed(2) + "%" : "—"}</span></td>
             <td class="q-only r num q-turn">${x.turnover_rate != null ? Number(x.turnover_rate).toFixed(1) + "%" : "—"}</td>
             <td class="q-only r num q-broke">${x.broke || "—"}</td>
