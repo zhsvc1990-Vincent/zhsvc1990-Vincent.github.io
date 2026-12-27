@@ -1459,10 +1459,12 @@ function ldSelectDay(i) {
   ldRenderDetail(i);
 }
 
-function ldWaterNote(x, hasIntraday) {
+function ldWaterNote(x, hasIntraday, has60) {
   const g = LD_G[x.g] || LD_G.none;
   if (!x.ft) return hasIntraday
-    ? "这一天是盘后补档，没有披露首次封板时间，带动性不评级；分时走势已按 5 分钟收盘补档（5 分钟粒度，非逐笔）。"
+    ? (has60
+      ? "这一天是盘后补档，没有披露首次封板时间，带动性不评级；分时走势已按收盘价补档（多数为 5 分钟粒度，个别北交所股票为 60 分钟粒度，非逐笔）。"
+      : "这一天是盘后补档，没有披露首次封板时间，带动性不评级；分时走势已按 5 分钟收盘补档（5 分钟粒度，非逐笔）。")
     : "这一天是盘后补档，没有披露首次封板时间与分时数据，只看板数、板块热度与排名，不做带动性评级。";
   if (x.ms) return "它归在杂项桶（不是具体板块），排名与带动性不参与评比；这里只把同桶里随后封板的个股按时间排开。";
   if (x.g === "sole" || x.tc <= 1) return `${esc(x.ft)} 封板，该板块当日只有它 1 只涨停（独苗），没有可比对象。`;
@@ -1609,19 +1611,20 @@ function ldRelayRows(x, st, data) {
       ? `<polyline class="ldr-ln on" vector-effect="non-scaling-stroke" points="${r.map((i) => i + "," + Y(norm[i]).toFixed(1)).join(" ")}"/>`
       : `<line class="ldr-ln on" vector-effect="non-scaling-stroke" x1="${r[0]}" y1="${Y(norm[r[0]]).toFixed(1)}" x2="${r[0]}" y2="${Y(norm[r[0]]).toFixed(1)}"/>`).join("");
     const left = (sealIdx / 241 * 100).toFixed(2);
+    const coarse = ip && ip.res === "60m";
     let top = "", sub = "";
     if (p.self) {
       top = `<b class="gold">${esc(x.ty || "封板")}</b>`;
-      sub = noFt ? "补档" : String(x.ft || "").slice(0, 5);
+      sub = (noFt ? "补档" : String(x.ft || "").slice(0, 5)) + (coarse ? "·60分" : "");
     } else if (noFt) {
-      // 盘后补档日没有首封时间，不编造「早/晚多少分」，只按 5 分钟首次触板先后排列
+      // 盘后补档日没有首封时间，不编造「早/晚多少分」，只按分时首次触板先后排列
       top = `<b>同板块</b>`;
-      sub = "";
+      sub = coarse ? "60分" : "";
     } else {
       const sec = Math.round((p.t - mainT) * 60);
       // sec = 跟风股首封 - 主股首封：>0 晚于主股（+2秒/+5分）；<0 比主股还早（早5分）；=0 同步
       top = sec > 0 ? `<b>${ldDelta(sec)}</b>` : (sec < 0 ? `<b class="early">早${ldDelta(-sec).replace("+", "")}</b>` : `<b>同步</b>`);
-      sub = String(p.rec.ft || "").slice(0, 5);
+      sub = String(p.rec.ft || "").slice(0, 5) + (coarse ? "·60分" : "");
     }
     const bdN = p.rec && p.rec.b ? Number(p.rec.b) : 0;
     const bd = bdN ? `<i class="ldr-bd${bdN >= 2 ? " hot" : ""}">${bdN}板</i>` : "";
@@ -1668,10 +1671,11 @@ function ldRelayHTML(x, st, data, canFall) {
   const { rows, skip } = ldRelayRows(x, st, data);
   const hasFt = !!x.ft && !isNaN(ldClockMin(x.ft));
   // 历史日（新浪/Baostock 5 分钟收盘补档）文件里带 res:"5m"，文案随粒度切换
+  const has60 = !!(data && data.stocks && Object.values(data.stocks).some((s) => s && s.res === "60m"));
   const is5m = !!(data && data.res === "5m");
   const unit = is5m ? "5 分钟" : "1 分钟";
-  const gran = is5m ? " · 历史日按 5 分钟收盘补档" : "";
-  const order = hasFt ? "按首封先后" : "按 5 分钟首次触板先后（补档日无首封时间）";
+  const gran = is5m ? " · 历史日按 5 分钟收盘补档" + (has60 ? "（个别北交所股票为 60 分钟粒度）" : "") : "";
+  const order = hasFt ? "按首封先后" : (has60 ? "按首次触板先后（补档日无首封时间，个别 60 分钟粒度）" : "按 5 分钟首次触板先后（补档日无首封时间）");
   let ticks = "";
   LDR_TICKS.forEach(([i, lab, cls]) => {
     ticks += `<span class="ldr-tk ${cls}" style="left:${(i / 241 * 100).toFixed(2)}%">${lab}</span>`;
@@ -1682,7 +1686,7 @@ function ldRelayHTML(x, st, data, canFall) {
   const tg = canFall ? `<button type="button" class="ldr-tg" onclick="ldSwitchView()">看封板瀑布</button>` : "";
   const foot = hasFt
     ? `每行是它自己当天的 ${unit}走势：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；行越靠下＝跟得越慢。`
-    : `每行是它自己当天的 ${unit}走势：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；补档日按 5 分钟收盘首次触板先后排列，不代表真实首封顺序。`;
+    : `每行是它自己当天的 ${unit}走势：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；补档日按分时收盘首次触板先后排列，不代表真实首封顺序${has60 ? "（个别北交所股票按 60 分钟收盘补档，曲线为粗粒度插值）" : ""}。`;
   return `<div class="ldw ldr">
       <div class="ldw-hd"><span class="ldw-ttl">${dd.md} <em>${dd.wd}</em></span>${ldDayChips(x)}${tg}</div>
       <div class="ldr-cap">当日分时接力 · ${order}（每行＝该股当天 ${unit}涨幅，顶到行顶＝涨停${gran}）<span class="ldr-k"><i class="k-on"></i>封在涨停</span><span class="ldr-k"><i class="k-off"></i>还在爬</span></div>
@@ -1691,7 +1695,7 @@ function ldRelayHTML(x, st, data, canFall) {
         <div class="ldr-ax"><div class="nm"></div><div class="ax">${ticks}</div><div class="rt"></div></div>
       </div>
       ${cnt}
-      <div class="ldw-note">${ldWaterNote(x, true)}<br>${foot}${skip ? `（另有 ${skip} 只没有分时数据，未画出）` : ""}</div>
+      <div class="ldw-note">${ldWaterNote(x, true, has60)}<br>${foot}${skip ? `（另有 ${skip} 只没有分时数据，未画出）` : ""}</div>
       ${x.rs ? `<div class="ldw-rs">涨停原因：${esc(x.rs)}</div>` : ""}
     </div>`;
 }
