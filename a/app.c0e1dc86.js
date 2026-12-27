@@ -579,6 +579,99 @@ function renderLadder(st, broken) {
     <span>2 板以上 <b class="up-t">${st.above2}</b> 家</span>`;
 }
 
+/* ================= 赚钱效应：昨日涨停 → 今日表现 =================
+   数据：快照 intraday.yest_effect（tools/build_yest_effect.py 盘后算好写入）。
+   历史日 / 盘中快照 / 盘前态没有这个字段 → 整卡隐藏，不占位。 */
+function renderYestCard(s) {
+  const card = $("yestCard");
+  if (!card) return;
+  const y = s && s.phase !== "premarket" && s.intraday && s.intraday.yest_effect;
+  if (!y || !y.n) { card.hidden = true; return; }
+  card.hidden = false;
+  const pct = (v) => `${v > 0 ? "+" : ""}${Number(v).toFixed(2)}%`;
+  const md = (d) => String(d || "").slice(5);
+  const t = y.today || {};
+  const bits = [`昨日 ${md(y.src_date)} 涨停 ${y.n} 只 → 今日收盘`];
+  if (t.limit_up != null) bits.push(`今日涨停 ${t.limit_up} 只`);
+  if (t.limit_down != null) bits.push(`跌停 ${t.limit_down} 只`);
+  if (t.sent_score != null) bits.push(`今日情绪 ${t.sent_score}（${t.sent_label || ""}）`);
+  $("yestHint").textContent = bits.join(" · ");
+
+  $("yestKpis").innerHTML = `
+    <div class="ye-kpi"><div class="k">昨涨停今日均涨幅</div><div class="v num ${cls(y.avg_chg)}">${pct(y.avg_chg)}</div><div class="s">${y.n} 只等权${y.missing ? ` · 缺行情 ${y.missing} 只未计` : ""}</div></div>
+    <div class="ye-kpi"><div class="k">红盘率</div><div class="v num">${y.red}/${y.n}<small>${y.red_rate}%</small></div><div class="s">今日收红家数</div></div>
+    <div class="ye-kpi"><div class="k">大面（≤-7%）</div><div class="v num ${y.big ? "down-t" : ""}">${y.big} 只</div><div class="s">其中跌停 ${y.limit_down} 只</div></div>
+    <div class="ye-kpi"><div class="k">晋级率</div><div class="v num">${y.promoted}/${y.n}<small>${y.promoted_rate}%</small></div><div class="s">晋级股均 ${pct(y.promoted_avg)} · 断板均 ${pct(y.broken_avg)}</div></div>`;
+
+  $("yestLayers").innerHTML = (y.layers || []).map((l) => {
+    const lab = l.boards === 1 ? "昨首板" : `昨${l.boards}板`;
+    return `<tr>
+      <td><span class="ye-lv">${lab}<em>（${l.n} 只）</em></span></td>
+      <td class="num ${cls(l.avg_chg)}" style="font-weight:700">${pct(l.avg_chg)}</td>
+      <td class="num">${l.red}/${l.n} <span class="muted">· ${l.red_rate}%</span></td>
+      <td><span class="ye-pill ${l.promoted ? "p-ok" : "p-na"}">${l.promoted}/${l.n} → ${l.next_boards}板</span></td>
+      <td><span class="ye-pill ${l.big ? "p-bad" : "p-na"}">${l.big} 只</span></td>
+    </tr>`;
+  }).join("");
+
+  $("yestBars").innerHTML = `
+    <div class="ye-bar"><div class="t">断板 ${y.broken} 只</div><div class="track"><div class="fill" style="width:${y.broken_red_rate}%"></div></div><div class="v num ${cls(y.broken_avg)}">${pct(y.broken_avg)} · 红 ${y.broken_red_rate}%</div></div>
+    <div class="ye-bar"><div class="t">晋级 ${y.promoted} 只</div><div class="track"><div class="fill red" style="width:${y.promoted_red_rate}%"></div></div><div class="v num ${cls(y.promoted_avg)}">${pct(y.promoted_avg)} · 红 ${y.promoted_red_rate}%</div></div>`;
+
+  const worst = y.big_list || [];
+  $("yestChips").innerHTML = worst.length
+    ? `<div class="lab">今日大面名单（昨涨停、今跌 ≤-7%，共 ${y.big} 只${worst.length > 10 ? "，列前 10" : ""}）</div>` +
+      worst.slice(0, 10).map((r) => `<span class="ye-chip"><b>${esc(r.name)}</b><span>${r.boards}板</span><i>${pct(r.chg)}</i></span>`).join("")
+    : `<div class="lab">今日没有跌幅 ≤-7% 的大面股</div>`;
+}
+
+/* ================= 涨停池 · 封板质量 =================
+   字段全部来自快照 intraday.limit_pool（同花顺板型 / 首封 + 收盘封单额 / 流通市值 / 换手 / 开板）；
+   缺封单额与流通市值的老日期 / 补档日 → 整卡隐藏。 */
+function sealQuality(x) {
+  const t = x.ths_type || "";
+  const ft = String(x.ths_first || x.first_time || "").slice(0, 5);
+  const broke = x.broke || 0;
+  if (t === "一字板") return ["一字板", "q1"];
+  if (t === "T字板") return ["T字板", "q2"];
+  if (!ft) return ["—", "qn"];
+  if (ft >= "14:00") return ["尾盘板", "q4"];
+  if (broke >= 3) return ["反复开板", "q4"];
+  if (ft <= "10:00" && broke <= 1) return ["早盘硬板", "q2"];
+  return ["换手板", "q3"];
+}
+
+function renderSealCard(s) {
+  const card = $("sealQC");
+  if (!card) return;
+  const pool = (s && s.phase !== "premarket" && s.intraday && s.intraday.limit_pool) || [];
+  const rows = pool
+    .filter((x) => typeof x.seal_amt === "number" && x.seal_amt >= 0 && x.float_cap > 0)
+    .map((x) => ({ x, ratio: ((x.seal_amt || 0) / x.float_cap) * 100, q: sealQuality(x) }))
+    .sort((a, b) => b.ratio - a.ratio);
+  if (!rows.length) { card.hidden = true; return; }
+  card.hidden = false;
+  const cnt = (names) => rows.filter((r) => names.includes(r.q[0])).length;
+  const n1 = cnt(["一字板"]), n2 = cnt(["T字板", "早盘硬板"]), n4 = cnt(["尾盘板", "反复开板"]);
+  $("sealHint").textContent = `${String(s.date || "").slice(5)} 涨停 ${rows.length} 只 · 按封单/流通市值从高到低 · 一字 ${n1} · T字/早盘硬板 ${n2} · 尾盘/反复开板 ${n4}`;
+  $("sealBody").innerHTML = rows.map(({ x, ratio, q }) => {
+    const seal = x.seal_amt ? `${(x.seal_amt / 1e8).toFixed(2)} 亿` : "—";
+    const ft = String(x.ths_first || x.first_time || "").slice(0, 5);
+    const reason = x.ths_reason || x.brief_reason || "";
+    const tt = [reason, x.ths_type ? `板型 ${x.ths_type}` : "", x.ths_time ? `末封 ${x.ths_time}` : ""].filter(Boolean).join("｜");
+    return `<tr>
+      <td><b class="stk-link" data-code="${esc(x.code || "")}" data-name="${esc(x.name || "")}" title="看连板履历 · 板块地位 · 带动性">${esc(x.name)}</b><span class="sq-bd">${x.boards || 1}板</span></td>
+      <td class="l"><span class="sq-q ${q[1]}">${q[0]}</span></td>
+      <td class="num">${esc(ft || "—")}</td>
+      <td class="num sq-seal">${seal}</td>
+      <td><span class="sq-ratio ${ratio >= 2 ? "hi" : ""}">${ratio.toFixed(2)}%</span></td>
+      <td class="num sq-turn">${x.turnover_rate != null ? Number(x.turnover_rate).toFixed(1) + "%" : "—"}</td>
+      <td class="num sq-broke">${x.broke || "—"}</td>
+      <td class="l sq-reason" title="${esc(tt)}"><span class="sq-rs">${esc(reason || "—")}</span></td>
+    </tr>`;
+  }).join("");
+}
+
 /* 短线题材分类配色：盘中概念卡片与盘后延续度卡片共用同一套标签色 */
 const CAT_TONE = {
   "AI算力": "c1", "半导体": "c2", "机器人": "c3", "电池新能源": "c4",
@@ -2263,6 +2356,9 @@ function renderBriefOnly(s) {
 
 function renderAll(s) {
   state.snap = s;
+  // 赚钱效应 / 封板质量：有数据才显示（盘前、历史补档、盘中快照缺字段时自动隐藏）
+  renderYestCard(s);
+  renderSealCard(s);
   const isBrief = !!s.brief_only;
   briefOnlyUI(isBrief);
   const isPre = s.phase === "premarket";
