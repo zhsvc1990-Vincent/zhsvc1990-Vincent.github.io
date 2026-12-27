@@ -1073,31 +1073,8 @@ function renderRegime(oh) {
 /* 「临近 100% 红线预警」模块已按用户要求移除（2026-11-16）；数据仍在快照 postmarket.overheat.near100 中 */
 function renderNear(oh) { /* removed */ }
 function renderHotStocks(hot) { /* removed */ }
-function renderTrend(hist, current) {
-  const trend = (hist && hist.trend) || [];
-  if (trend.length < 2) {
-    $("trend").innerHTML = `<div class="empty">只有 1 天数据，攒够 2 天才会出趋势。每次收盘后刷新一次即可累积。</div>`;
-    return;
-  }
-  const max = 100;
-  $("trend").innerHTML = `<div class="tr-chart">${trend
-    .map((t) => {
-      const s = t.score == null ? 0 : t.score;
-      const g = s >= 65 ? "high" : s >= 45 ? "mid" : "low";
-      const on = t.date === current ? " on" : "";
-      return `<div class="tr-col${on}" title="${t.date}｜情绪 ${s}（${esc(t.label || "-")}）｜涨停 ${t.lu ?? "-"}｜最高 ${t.max_boards ?? "-"} 板">
-        <div class="tv num">${s}</div>
-        <div class="tb"><i class="${g}" style="height:${Math.max(4, (s / max) * 100)}%"></i>
-          ${t.expect != null ? `<em class="ex" style="bottom:${(t.expect / max) * 100}%" title="盘前预期 ${t.expect}"></em>` : ""}
-        </div>
-        <div class="td">${String(t.date).slice(5)}</div>
-        <div class="tl num">${t.lu ?? "-"}涨停</div>
-      </div>`;
-    })
-    .join("")}</div>
-  <div class="tr-legend"><span><i class="lg high"></i>≥65 高位</span><span><i class="lg mid"></i>45–64 中位</span><span><i class="lg low"></i>&lt;45 低位</span><span><i class="lg ex"></i>盘前预期</span></div>`;
-
-}
+/* 「历史情绪温度」卡片已按用户要求移除（2026-12-27）；数据仍在 /api/history 的 trend 里，要恢复把卡片和这段渲染一起还原即可 */
+function renderTrend(hist, current) { /* removed */ }
 
 /* ---------- 昨日计划 vs 今日执行 ---------- */
 
