@@ -1292,7 +1292,7 @@ function ldLadderRender(s, dates, code6) {
       <span>强带动 <b class="${strongN ? "up-t" : ""}">${strongN}</b> 次</span>
       <span>板块首封 <b>${firstN}</b> 次</span>
     </div>
-    <div class="ldx-sub">${rangeTxt ? rangeTxt + "　·　" : ""}曾归板块：${catTxt || "—"}　·　左右滑动看更早 / 更晚，点柱子看当天详情</div>
+    <div class="ldx-sub">${rangeTxt ? rangeTxt + "　·　" : ""}曾归板块：${catTxt || "—"}　·　左右滑动看更早 / 更晚，点柱子看个股，点上方板块看梯队 + 分时联动</div>
     <div class="ldx-top3" id="ldxTop3"></div>`;
 
   // ② 天梯三轨（加宽列宽，横向滚动；时间轴每日都标日期，列上方对应列出当日前三板块）
@@ -1315,13 +1315,13 @@ function ldLadderRender(s, dates, code6) {
       folkH.push(`<div class="c">${ldFolkCell(x)}</div>`);
     }
     const tp = (top3Map[d] || []).slice(0, 3);
-    const lines = tp.map((t) => {
+    const lines = tp.map((t, k) => {
       const rk = t.rank || 1;
       const rcls = rk === 1 ? "r1" : (rk <= 3 ? "r2" : "r3");
       const own = !!x && !x.ms && t.name === x.cat;
       const tie = (t.tie != null) ? t.tie > 1 : tp.filter((o) => o.n === t.n).length > 1;
-      const tip = `${t.name}：涨停 ${t.n} 只 · ${tie ? `并列第${rk}` : `第${rk}`}${own ? " · 本股所在板块" : ""}`;
-      return `<div class="lt ${rcls}${own ? " own" : ""}" title="${esc(tip)}"><i></i><span>${esc(t.name)}</span></div>`;
+      const tip = `${t.name}：涨停 ${t.n} 只 · ${tie ? `并列第${rk}` : `第${rk}`}${own ? " · 本股所在板块" : ""}；点击查看该板块当天涨停梯队与分时联动`;
+      return `<button type="button" class="lt ${rcls}${own ? " own" : ""}" data-b="${esc(t.name)}" title="${esc(tip)}" aria-label="${esc(tip)}" aria-pressed="false" onclick="ldOpenBoard(${i},${k})"><i></i><span>${esc(t.name)}</span></button>`;
     }).join("");
     top3H.push(`<div class="c">${lines}</div>`);
   });
@@ -1347,7 +1347,7 @@ function ldLadderRender(s, dates, code6) {
       <div class="ldx-scroll" id="ldxScroll" aria-label="连板天梯，可左右滑动查看更早或更晚的交易日">
         <div class="ldx-rows">
           <div class="ldx-row ldx-toprow">
-            <div class="ldx-lab"><span class="l-full">每日前三<em>与日期对齐</em></span><span class="l-solo">前三</span></div>
+            <div class="ldx-lab"><span class="l-full">每日前三<em>点板块展开</em></span><span class="l-solo">前三</span></div>
             <div class="ldx-cols">${top3H.join("")}</div>
           </div>
           <div class="ldx-row ldx-bars">
@@ -1361,7 +1361,7 @@ function ldLadderRender(s, dates, code6) {
           <div class="ldx-hits">${hits}</div>
         </div>
       </div>
-      <div class="ldx-swipe">← 左右滑动看更早 / 更晚的交易日，点柱子看当天详情 →</div>
+      <div class="ldx-swipe">← 左右滑动看更早 / 更晚的交易日 · 点柱子看个股 / 点板块标签看梯队与分时联动 →</div>
     </div>
     <div class="ldx-legend">
       <span class="lgi"><i class="sw main"></i>板块当日第1</span>
@@ -1377,7 +1377,7 @@ function ldLadderRender(s, dates, code6) {
     </div>
     <div class="ldx-detail" id="ldxDetail"></div>`;
 
-  LDX = { name: s.name || "", code: code6 || "", win, byD, wdays, sel: null, view: "relay", relay: false };
+  LDX = { name: s.name || "", code: code6 || "", win, byD, wdays, sel: null, view: "relay", relay: false, board: null };
   return { html };
 }
 
@@ -1423,29 +1423,24 @@ function ldRenderTop3(x) {
   const top = (map[x.d] || []).slice(0, 3);
   if (!top.length) { box.innerHTML = ""; box.style.display = "none"; return; }
   box.style.display = "";
-  const chips = top.map((t) => {
+  const active = LDX && LDX.board;
+  const chips = top.map((t, k) => {
     const rk = t.rank || 1;
     const rcl = rk === 1 ? "r1" : (rk <= 3 ? "r2" : "r3");
     const own = !x.ms && t.name === x.cat;
     const tie = (t.tie != null) ? t.tie > 1 : top.filter((o) => o.n === t.n).length > 1;
     const rkTxt = tie ? `并列第${rk}` : `#${rk}`;
-    return `<span class="ldx-t3 ${rcl}${own ? " own" : ""}" title="${esc(t.name)}：涨停 ${t.n} 只${tie ? "（并列）" : ""}${own ? " · 本股所在板块" : ""}">
+    const on = active === t.name;
+    return `<button type="button" class="ldx-t3 ${rcl}${own ? " own" : ""}${on ? " act" : ""}" data-t3="${k}" title="${esc(t.name)}：涨停 ${t.n} 只${tie ? "（并列）" : ""}${own ? " · 本股所在板块" : ""}；点击查看该板块当天涨停梯队与分时联动" aria-pressed="${on ? "true" : "false"}" onclick="ldTop3Click(${k})">
         <i class="rk${tie ? " tie" : ""}">${rkTxt}</i><b>${esc(t.name)}</b><em>${t.n}只</em>${own ? `<u>本股</u>` : ""}
-      </span>`;
+      </button>`;
   }).join("");
   box.innerHTML = `<div class="hd"><span class="d">${ldMd(x.d)}</span><span class="t">涨停家数前三板块</span></div>
     <div class="chips">${chips}</div>
-    <div class="note">按简图题材家数 · 剔除其他概念/公告 · 点柱子切换</div>`;
+    <div class="note">按简图题材家数 · 剔除其他概念/公告 · 点板块看当天涨停梯队与分时联动</div>`;
 }
 
-function ldSelectDay(i) {
-  if (!LDX) return;
-  const x = LDX.byD[LDX.win[i]];
-  if (!x) return;
-  LDX.sel = i;
-  ldRenderTop3(x);
-  LDX.view = "relay";            // 默认：分时接力；没有分时文件的日子在 ldRenderDetail 里自动回退封板瀑布
-  LDX.relay = false;
+function ldMarkSel(i) {
   const body = $("stkBody"); if (!body) return;
   body.querySelectorAll(".ldx-hit").forEach((b) => {
     const on = +b.dataset.i === i;
@@ -1456,7 +1451,71 @@ function ldSelectDay(i) {
     const dt = c.querySelector(".ldx-dt");
     if (dt) dt.classList.toggle("cur", k === i);
   });
+}
+
+function ldMarkBoardLt() {
+  const body = $("stkBody"); if (!body) return;
+  const i = LDX ? LDX.sel : -1;
+  const bd = LDX ? LDX.board : null;
+  body.querySelectorAll(".ldx-toprow .c").forEach((c, idx) => {
+    c.querySelectorAll(".lt").forEach((b) => {
+      const on = !!bd && idx === i && b.getAttribute("data-b") === bd;
+      b.classList.toggle("act", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  });
+}
+
+function ldSelectDay(i) {
+  if (!LDX) return;
+  const x = LDX.byD[LDX.win[i]];
+  if (!x) return;
+  LDX.sel = i;
+  LDX.board = null;
+  ldRenderTop3(x);
+  LDX.view = "relay";            // 默认：分时接力；没有分时文件的日子在 ldRenderDetail 里自动回退封板瀑布
+  LDX.relay = false;
+  ldMarkSel(i);
+  ldMarkBoardLt();
   ldRenderDetail(i);
+}
+
+function ldTop3Click(k) {
+  if (!LDX || LDX.sel == null) return;
+  ldOpenBoard(LDX.sel, k);
+}
+
+function ldOpenBoard(i, k) {
+  if (!LDX) return;
+  const d = LDX.win[i];
+  if (!d) return;
+  const top3 = (((LEDGER && LEDGER.top3) || window.__TOP3__ || {})[d] || []).slice(0, 3);
+  const tp = top3[k];
+  if (!tp) return;
+  if (LDX.sel === i && LDX.board === tp.name) { ldCloseBoard(); return; }
+  const x = LDX.byD[d];
+  LDX.sel = i;
+  LDX.board = tp.name;
+  LDX.view = "relay";
+  LDX.relay = false;
+  ldMarkSel(i);
+  ldMarkBoardLt();
+  ldRenderTop3(x || { d: d, ms: false, cat: "" });
+  ldRenderBoard(i, k);
+}
+
+function ldCloseBoard() {
+  if (!LDX || LDX.sel == null) return;
+  const i = LDX.sel;
+  const d = LDX.win[i];
+  LDX.board = null;
+  const x = LDX.byD[d];
+  ldMarkSel(i);
+  ldMarkBoardLt();
+  if (x) { ldSelectDay(i); return; }
+  ldRenderTop3({ d: d, ms: false, cat: "" });
+  const det = $("ldxDetail");
+  if (det) det.innerHTML = `<div class="ldb-hint">${ldMd(d)} 当天 ${esc(LDX.name || LDX.code)} 没有涨停记录；点有柱子的日期查看个股分时，或继续点日期上方的板块标签查看该板块涨停梯队与分时联动。</div>`;
 }
 
 function ldWaterNote(x, hasIntraday, has60) {
@@ -1578,12 +1637,27 @@ function ldPeers(x, code6) {
   return out;
 }
 
+function ldBoardPeers(day, cat, leaderCode) {
+  // 整个板块当日涨停股（不含杂项桶）：按首封时间排，主股=板块首封（p.self）
+  const out = [];
+  const stocks = (LEDGER && LEDGER.stocks) || {};
+  for (const c in stocks) {
+    const s = stocks[c];
+    const d = (s.days || []).find((q) => q.d === day);
+    if (!d || d.ms || d.cat !== cat) continue;
+    const t = ldClockMin(d.ft);
+    out.push({ code: c, name: s.name || c, rec: d, t: isNaN(t) ? 1e9 : t, self: c === leaderCode });
+  }
+  out.sort((a, b) => a.t - b.t || (a.self ? -1 : b.self ? 1 : 0) || ((b.rec.b || 0) - (a.rec.b || 0)) || a.code.localeCompare(b.code));
+  return out;
+}
+
 const LDR_TICKS = [[0, "09:30", "start"], [60, "10:30", ""], [120, "11:30/13:00", "mid"], [181, "14:00", ""], [241, "15:00", "end"]];
 
-function ldRelayRows(x, st, data) {
-  const peers = ldPeers(x, st.code || "");
+function ldRelayRows(x, st, data, board) {
+  const peers = board ? ldBoardPeers(x.d, board.name, board.leaderCode) : ldPeers(x, st.code || "");
   const stocks = (data && data.stocks) || {};
-  const mainT = ldClockMin(x.ft);
+  const mainT = board ? board.mainT : ldClockMin(x.ft);
   const noFt = isNaN(mainT);
   const items = [];
   let skip = 0;
@@ -1613,7 +1687,23 @@ function ldRelayRows(x, st, data) {
     const left = (sealIdx / 241 * 100).toFixed(2);
     const coarse = ip && ip.res === "60m";
     let top = "", sub = "";
-    if (p.self) {
+    if (board) {
+      const pft = p.t < 1e8;
+      if (p.self) {
+        top = `<b class="gold">首封</b>`;
+        sub = (noFt ? "补档" : String(p.rec.ft || "").slice(0, 5)) + (coarse ? "·60分" : "");
+      } else if (noFt) {
+        top = `<b>同板块</b>`;
+        sub = coarse ? "60分" : "";
+      } else if (!pft) {
+        top = `<b>—</b>`;
+        sub = coarse ? "60分" : "";
+      } else {
+        const sec = Math.round((p.t - mainT) * 60);
+        top = sec > 0 ? `<b>${ldDelta(sec)}</b>` : `<b>同步</b>`;
+        sub = String(p.rec.ft || "").slice(0, 5) + (coarse ? "·60分" : "");
+      }
+    } else if (p.self) {
       top = `<b class="gold">${esc(x.ty || "封板")}</b>`;
       sub = (noFt ? "补档" : String(x.ft || "").slice(0, 5)) + (coarse ? "·60分" : "");
     } else if (noFt) {
@@ -1698,6 +1788,125 @@ function ldRelayHTML(x, st, data, canFall) {
       <div class="ldw-note">${ldWaterNote(x, true, has60)}<br>${foot}${skip ? `（另有 ${skip} 只没有分时数据，未画出）` : ""}</div>
       ${x.rs ? `<div class="ldw-rs">涨停原因：${esc(x.rs)}</div>` : ""}
     </div>`;
+}
+
+/* ---------- 2026-12-27 新增：点日期上方前三板块 → 板块当天涨停梯队 + 分时联动预览 ---------- */
+function ldBoardCtx(day, name) {
+  const list = [];
+  const stocks = (LEDGER && LEDGER.stocks) || {};
+  for (const c in stocks) {
+    const s = stocks[c];
+    const rec = (s.days || []).find((q) => q.d === day);
+    if (!rec || rec.ms || rec.cat !== name) continue;
+    const t = ldClockMin(rec.ft);
+    list.push({ code: c, name: s.name || c, rec, t: isNaN(t) ? 1e9 : t });
+  }
+  // 涨停梯队：板数从高到低；同高度按首封时间
+  list.sort((a, b) => (Number(b.rec.b) || 0) - (Number(a.rec.b) || 0) || a.t - b.t || a.code.localeCompare(b.code));
+  let leader = null;
+  for (const p of list) {
+    if (p.t >= 1e8) continue;
+    if (!leader || p.t < leader.t || (p.t === leader.t && (Number(p.rec.b) || 0) > (Number(leader.rec.b) || 0))) leader = p;
+  }
+  if (!leader && list.length) leader = list[0];
+  return { list, leader, mainT: leader && leader.t < 1e8 ? leader.t : NaN };
+}
+
+function ldBoardHTML(day, name, tp, data) {
+  const ctx = ldBoardCtx(day, name);
+  const list = ctx.list;
+  const dd = ldDate(day);
+  if (!list.length) return `<div class="ldb-hint">${dd.md} 「${esc(name)}」没有找到涨停梯队记录。</div>`;
+  const x = LDX && LDX.byD && LDX.byD[day];
+  const own = !!(x && !x.ms && x.cat === name);
+  const maxB = list.reduce((m, p) => Math.max(m, Number(p.rec.b) || 0), 0);
+
+  // ① 涨停梯队：按连板高度分组
+  const tiers = [];
+  for (let i = 0; i < list.length;) {
+    const b = Number(list[i].rec.b) || 0;
+    const grp = [];
+    while (i < list.length && (Number(list[i].rec.b) || 0) === b) { grp.push(list[i]); i++; }
+    tiers.push({ b, grp });
+  }
+  const ladderHTML = tiers.map(({ b, grp }) => {
+    const tcls = b >= 3 ? "hot" : (b >= 2 ? "mid" : "low");
+    const chips = grp.map((p) => {
+      const tm = String(p.rec.ft || "").slice(0, 5);
+      const lead = ctx.leader && p.code === ctx.leader.code;
+      const tt = `${p.name}：${b}板${tm ? ` · 首封 ${p.rec.ft}` : ""}${lead ? " · 板块首封" : ""}`;
+      return `<span class="ldb-stk${lead ? " lead" : ""}" title="${esc(tt)}"><b>${esc(p.name)}</b>${tm ? `<em>${esc(tm)}</em>` : ""}</span>`;
+    }).join("");
+    return `<div class="ldb-tier ${tcls}"><span class="tb">${b}板<em>${grp.length}</em></span><div class="names">${chips}</div></div>`;
+  }).join("");
+
+  // ② 分时联动预览：整板块按首封先后一行一股（板块首封高亮）
+  const { rows, skip } = ldRelayRows({ d: day }, { code: ctx.leader ? ctx.leader.code : "" }, data, {
+    name, leaderCode: ctx.leader ? ctx.leader.code : "", mainT: ctx.mainT,
+  });
+  const hasFt = !isNaN(ctx.mainT);
+  const stocks = (data && data.stocks) || {};
+  const has60 = list.some((p) => stocks[p.code] && stocks[p.code].res === "60m");
+  const is5m = !!(data && data.res === "5m");
+  const unit = is5m ? "5 分钟" : "1 分钟";
+  const gran = is5m ? " · 历史日按 5 分钟收盘补档" + (has60 ? "（个别北交所股票为 60 分钟粒度）" : "") : "";
+  const order = hasFt ? "按首封先后" : (has60 ? "按首次触板先后（补档日无首封时间，个别 60 分钟粒度）" : "按 5 分钟首次触板先后（补档日无首封时间）");
+  let ticks = "";
+  LDR_TICKS.forEach(([i, lab, cls]) => {
+    ticks += `<span class="ldr-tk ${cls}" style="left:${(i / 241 * 100).toFixed(2)}%">${lab}</span>`;
+  });
+  const lead = ctx.leader;
+  const cnt = hasFt && lead
+    ? `<div class="ldw-cnt"><span>首封后板块跟风</span><b>5分内 <em>${lead.rec.f5 || 0}</em></b><b>15分内 <em>${lead.rec.f15 || 0}</em></b><b>30分内 <em>${lead.rec.f30 || 0}</em></b><b>当日合计 <em>${lead.rec.fa || 0}</em>（板块共 ${list.length} 只）</b></div>`
+    : `<div class="ldw-cnt"><span>盘后补档：无首封时间，不统计 5/15/30 分跟风家数</span><b>板块共 <em>${list.length}</em> 只</b></div>`;
+  const backLabel = x ? "返回个股详情" : "收起预览";
+  const tie = tp.tie != null ? tp.tie > 1 : false;
+  const rkTxt = tie ? `并列第${tp.rank || 1}` : `第${tp.rank || 1}`;
+  const foot = hasFt
+    ? `每行＝该股当天 ${unit}涨幅：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；行越靠下＝首封越晚。`
+    : `每行＝该股当天 ${unit}涨幅：<b>红线＝封在涨停，蓝线＝还在爬</b>，红线断回蓝线＝炸板；补档日按分时收盘首次触板先后排列，不代表真实首封顺序${has60 ? "（个别北交所股票按 60 分钟收盘补档，曲线为粗粒度插值）" : ""}。`;
+  const note = hasFt
+    ? `板块首封：<b>${esc(lead.name)}</b> ${esc(lead.rec.ft)}${lead.rec.b ? `（${lead.rec.b}板）` : ""}；梯队内按板数从高到低，同高度按首封时间排序。`
+    : `这一天是盘后补档，没有披露首次封板时间，不评价带动性；分时走势已按收盘价补档（${has60 ? "多数为 5 分钟粒度，个别北交所股票为 60 分钟粒度" : "5 分钟粒度"}，非逐笔）。`;
+  return `<div class="ldw ldb">
+      <div class="ldb-hd">
+        <span class="ldw-ttl">${dd.md} <em>${dd.wd}</em> · ${esc(name)}</span>
+        <span class="ldw-chip bt">涨停 ${list.length} 只 · ${rkTxt}</span>
+        <span class="ldw-chip">最高 ${maxB} 板</span>
+        ${own ? `<span class="ldw-chip gold">本股所在板块</span>` : ""}
+        <button type="button" class="ldb-back" onclick="ldCloseBoard()">← ${backLabel}</button>
+      </div>
+      <div class="ldb-sec">
+        <div class="ldb-sh"><b>涨停梯队</b><span>按连板高度分组 · 同高度按首封先后</span></div>
+        <div class="ldb-ladder">${ladderHTML}</div>
+      </div>
+      <div class="ldb-sec">
+        <div class="ldb-sh"><b>分时联动预览</b><span>当日分时接力 · ${order}（每行＝该股当天 ${unit}涨幅，顶到行顶＝涨停${gran}）</span><span class="ldr-k"><i class="k-on"></i>封在涨停</span><span class="ldr-k"><i class="k-off"></i>还在爬</span></div>
+        <div class="ldr-chart">
+          <div class="ldr-rows">${rows.join("") || `<div class="ldb-empty">当天没有可画的分时序列</div>`}</div>
+          <div class="ldr-ax"><div class="nm"></div><div class="ax">${ticks}</div><div class="rt"></div></div>
+        </div>
+        ${cnt}
+        <div class="ldw-note">${note}<br>${foot}${skip ? `（另有 ${skip} 只没有分时数据，未画出）` : ""}</div>
+      </div>
+    </div>`;
+}
+
+async function ldRenderBoard(i, k) {
+  const det = $("ldxDetail");
+  if (!det || !LDX) return;
+  const d = LDX.win[i];
+  if (!d) return;
+  const top3 = (((LEDGER && LEDGER.top3) || window.__TOP3__ || {})[d] || []).slice(0, 3);
+  const tp = top3[k];
+  if (!tp) return;
+  const name = tp.name;
+  const seq = ++LD_RSEQ;
+  det.innerHTML = `<div class="ld-loading">正在加载 ${ldMd(d)} 「${esc(name)}」涨停梯队与分时联动…</div>`;
+  let data = null;
+  try { data = await ldIntraday(d); } catch (e) { data = null; }
+  if (seq !== LD_RSEQ || !LDX || LDX.sel !== i || LDX.board !== name) return;
+  det.innerHTML = ldBoardHTML(d, name, tp, data);
 }
 
 async function ldRenderDetail(i) {
