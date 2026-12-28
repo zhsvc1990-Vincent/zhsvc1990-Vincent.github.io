@@ -1263,12 +1263,12 @@ function renderPool(s) {
    数据：data/zt_ledger.json（tools/build_zt_ledger.py 从全部快照逐日重算）
    入口：涨停池明细 / 题材明细里的股票名（.stk-link）、涨停池上方搜索框 */
 let LEDGER = null, LEDGER_P = null, LD_FILLED = false, LD_OPEN_SEQ = 0;
-async function loadLedger() {
-  if (LEDGER) return LEDGER;
-  if (window.__LEDGER__) { LEDGER = window.__LEDGER__; return LEDGER; }
-  if (!LEDGER_P) {
+async function loadLedger(force) {
+  if (!force && LEDGER) return LEDGER;
+  if (!force && window.__LEDGER__) { LEDGER = window.__LEDGER__; return LEDGER; }
+  if (force || !LEDGER_P) {
     const base = window.__DATA_BASE__ || "data/";
-    LEDGER_P = fetch(base + "zt_ledger.json?v=" + encodeURIComponent(window.__BUILD__ || Date.now()), { cache: "no-cache" })
+    LEDGER_P = fetch(base + "zt_ledger.json?v=" + encodeURIComponent(window.__BUILD__ || Date.now()) + (force ? "&r=" + Date.now() : ""), { cache: "no-cache" })
       .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then((j) => { LEDGER = j; return j; })
       .catch((e) => { LEDGER_P = null; throw e; });
@@ -2050,7 +2050,11 @@ async function openStock(code, name, anchorDate) {
   document.body.classList.add("stk-on");
   const seq = ++LD_OPEN_SEQ;
   let ld;
-  try { ld = await loadLedger(); } catch (e) {
+  try {
+    ld = await loadLedger();
+    const latest = (state.dates && state.dates[0]) || "";
+    if (latest && (!ld.asof || ld.asof < latest)) ld = await loadLedger(true);
+  } catch (e) {
     $("stkBody").innerHTML = `<div class="ld-loading">连板台账加载失败：${esc(e.message)}</div>`;
     return;
   }
