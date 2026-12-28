@@ -1263,12 +1263,18 @@ function renderPool(s) {
    数据：data/zt_ledger.json（tools/build_zt_ledger.py 从全部快照逐日重算）
    入口：涨停池明细 / 题材明细里的股票名（.stk-link）、涨停池上方搜索框 */
 let LEDGER = null, LEDGER_P = null, LD_FILLED = false, LD_OPEN_SEQ = 0;
+function ldDataVersion(key) {
+  // 数据版本跟随文件内容哈希（导出时注入），只有台账/分时真的变了 URL 才变，跨多个构建也能命中 PWA 缓存
+  const m = window.__DATA_V__ || {};
+  return m[key] || window.__BUILD__ || String(Date.now());
+}
+
 async function loadLedger(force) {
   if (!force && LEDGER) return LEDGER;
   if (!force && window.__LEDGER__) { LEDGER = window.__LEDGER__; return LEDGER; }
   if (force || !LEDGER_P) {
     const base = window.__DATA_BASE__ || "data/";
-    LEDGER_P = fetch(base + "zt_ledger.json?v=" + encodeURIComponent(window.__BUILD__ || Date.now()) + (force ? "&r=" + Date.now() : ""), { cache: "no-cache" })
+    LEDGER_P = fetch(base + "zt_ledger.json?v=" + encodeURIComponent(ldDataVersion("zt_ledger")) + (force ? "&r=" + Date.now() : ""), { cache: "no-cache" })
       .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then((j) => { LEDGER = j; return j; })
       .catch((e) => { LEDGER_P = null; throw e; });
@@ -1717,7 +1723,7 @@ function ldIntraday(date) {
   if (LD_INTRADAY[date]) return Promise.resolve(LD_INTRADAY[date]);
   if (LD_IP[date]) return LD_IP[date];
   const base = window.__DATA_BASE__ || "data/";
-  LD_IP[date] = fetch(`${base}intraday_${date}.json?v=${encodeURIComponent(window.__BUILD__ || Date.now())}`, { cache: "no-cache" })
+  LD_IP[date] = fetch(`${base}intraday_${date}.json?v=${encodeURIComponent(ldDataVersion("intraday_" + date))}`, { cache: "no-cache" })
     .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .then((j) => { LD_INTRADAY[date] = j; return j; })
     .catch((e) => { delete LD_IP[date]; throw e; });
@@ -2052,8 +2058,9 @@ async function openStock(code, name, anchorDate) {
   let ld;
   try {
     ld = await loadLedger();
-    const latest = (state.dates && state.dates[0]) || "";
-    if (latest && (!ld.asof || ld.asof < latest)) ld = await loadLedger(true);
+    // 只有当前页面的收盘快照确实比台账新时才强制重拉；盘前/盘中占位日期不再误触发二次全量下载
+    const closed = state.snap && state.snap.postmarket && state.snap.postmarket.status === "closed";
+    if (closed && state.date && (!ld.asof || ld.asof < state.date)) ld = await loadLedger(true);
   } catch (e) {
     $("stkBody").innerHTML = `<div class="ld-loading">连板台账加载失败：${esc(e.message)}</div>`;
     return;
@@ -2640,6 +2647,16 @@ async function init() {
   // 直达某只个股的连板履历：?stk=002045（或带名称）
   const stkWant = new URLSearchParams(location.search).get("stk");
   if (stkWant) openStock(stkWant, "");
+  else {
+    // 空闲时预热台账 + 最近收盘日的分时：用户点股票前已进内存/缓存，弹窗不用再等大 JSON
+    const warm = () => {
+      loadLedger()
+        .then(() => { if (lastClosed) return ldIntraday(lastClosed).catch(() => {}); })
+        .catch(() => {});
+    };
+    if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 2500 });
+    else setTimeout(warm, 1200);
+  }
 
   $("btnRefresh").addEventListener("click", async () => {
     const btn = $("btnRefresh");
