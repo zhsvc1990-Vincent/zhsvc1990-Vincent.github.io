@@ -1268,7 +1268,7 @@ async function loadLedger() {
   if (window.__LEDGER__) { LEDGER = window.__LEDGER__; return LEDGER; }
   if (!LEDGER_P) {
     const base = window.__DATA_BASE__ || "data/";
-    LEDGER_P = fetch(base + "zt_ledger.json", { cache: "no-cache" })
+    LEDGER_P = fetch(base + "zt_ledger.json?v=" + encodeURIComponent(window.__BUILD__ || Date.now()), { cache: "no-cache" })
       .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then((j) => { LEDGER = j; return j; })
       .catch((e) => { LEDGER_P = null; throw e; });
@@ -1717,7 +1717,7 @@ function ldIntraday(date) {
   if (LD_INTRADAY[date]) return Promise.resolve(LD_INTRADAY[date]);
   if (LD_IP[date]) return LD_IP[date];
   const base = window.__DATA_BASE__ || "data/";
-  LD_IP[date] = fetch(`${base}intraday_${date}.json`, { cache: "no-cache" })
+  LD_IP[date] = fetch(`${base}intraday_${date}.json?v=${encodeURIComponent(window.__BUILD__ || Date.now())}`, { cache: "no-cache" })
     .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .then((j) => { LD_INTRADAY[date] = j; return j; })
     .catch((e) => { delete LD_IP[date]; throw e; });
